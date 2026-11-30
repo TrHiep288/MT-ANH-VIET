@@ -49,18 +49,36 @@ def load_model(checkpoint_path: Path, config_path: Path, data_dir: Path, device:
     return model, tokenizer
 
 
-def translate_sentence(text: str, model: Transformer, tokenizer: SharedTokenizer, device: torch.device, max_len: int = 150) -> str:
-    """Dịch một câu tiếng Anh sang tiếng Việt bằng giải mã tham lam."""
+def translate_sentence(
+    text: str,
+    model: Transformer,
+    tokenizer: SharedTokenizer,
+    device: torch.device,
+    max_len: int = 150,
+    decoding: str = "greedy",
+    beam_size: int = 4,
+    alpha: float = 0.6,
+) -> str:
+    """Dịch một câu tiếng Anh sang tiếng Việt bằng Greedy hoặc Beam Search."""
     token_ids = tokenizer.encode(text)
     src = torch.tensor([token_ids], dtype=torch.long, device=device)
     src_mask = torch.zeros_like(src, dtype=torch.bool, device=device)
 
     with torch.no_grad():
-        generated_ids = model.generate_greedy(
-            src=src,
-            src_padding_mask=src_mask,
-            max_len=max_len,
-        )
+        if decoding in ("beam", "beam4", "beam_search"):
+            generated_ids = model.generate_beam_search(
+                src=src,
+                src_padding_mask=src_mask,
+                beam_size=beam_size,
+                max_len=max_len,
+                alpha=alpha,
+            )
+        else:
+            generated_ids = model.generate_greedy(
+                src=src,
+                src_padding_mask=src_mask,
+                max_len=max_len,
+            )
 
     output_ids = generated_ids[0].cpu().tolist()
     translation = tokenizer.decode(output_ids)
@@ -73,6 +91,9 @@ def main():
     parser.add_argument("--config", type=Path, default=ROOT / "configs/transformer.json", help="Đường dẫn file cấu hình JSON")
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data", help="Thư mục chứa dữ liệu và BPE")
     parser.add_argument("--text", type=str, default=None, help="Câu tiếng Anh cần dịch trực tiếp")
+    parser.add_argument("--decoding", type=str, default="greedy", choices=["greedy", "beam", "beam4"], help="Chiến lược giải mã: greedy hoặc beam")
+    parser.add_argument("--beam-size", type=int, default=4, help="Kích thước chùm tia (beam size) khi dùng beam search")
+    parser.add_argument("--alpha", type=float, default=0.6, help="Hệ số chuẩn hóa độ dài GNMT cho beam search")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
 
@@ -83,10 +104,10 @@ def main():
     device = torch.device(args.device)
     print(f"--- Đang nạp mô hình từ {args.checkpoint.name} ({device}) ---")
     model, tokenizer = load_model(args.checkpoint, args.config, args.data_dir, device)
-    print("Mô hình đã sẵn sàng!\n")
+    print(f"Mô hình đã sẵn sàng! (Chiến lược giải mã: {args.decoding.upper()}{f', beam={args.beam_size}' if 'beam' in args.decoding else ''})\n")
 
     if args.text:
-        vi_text = translate_sentence(args.text, model, tokenizer, device)
+        vi_text = translate_sentence(args.text, model, tokenizer, device, decoding=args.decoding, beam_size=args.beam_size, alpha=args.alpha)
         print(f"[Tiếng Anh] : {args.text}")
         print(f"[Tiếng Việt]: {vi_text}")
         return
@@ -101,7 +122,7 @@ def main():
                 print("Tạm biệt!")
                 break
 
-            vi_text = translate_sentence(en_text, model, tokenizer, device)
+            vi_text = translate_sentence(en_text, model, tokenizer, device, decoding=args.decoding, beam_size=args.beam_size, alpha=args.alpha)
             print(f" Dịch tiếng Việt : {vi_text}")
         except KeyboardInterrupt:
             print("\nTạm biệt!")

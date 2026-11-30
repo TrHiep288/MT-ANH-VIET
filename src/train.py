@@ -28,6 +28,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
+from torch.utils.tensorboard import SummaryWriter
 
 from src.data import ROOT, read_json, read_lines, write_lines, sha256
 from src.dataset import TranslationDataset, collate_batch
@@ -79,8 +80,11 @@ def generate_translations(
     tokenizer,
     device: torch.device,
     max_len: int = 150,
+    decoding: str = "greedy",
+    beam_size: int = 4,
+    alpha: float = 0.6,
 ) -> Tuple[List[str], float]:
-    """Sinh bản dịch bằng giải mã tham lam (Greedy decoding) và đo tổng thời gian giải mã."""
+    """Sinh bản dịch bằng Greedy decoding hoặc Beam search decoding và đo tổng thời gian giải mã."""
     model.eval()
     translations: List[Tuple[int, str]] = []
 
@@ -94,13 +98,27 @@ def generate_translations(
             src_mask = batch["src_padding_mask"].to(device)
             batch_ids = batch["ids"].tolist()
 
-            generated_ids = model.generate_greedy(
-                src=src,
-                src_padding_mask=src_mask,
-                max_len=max_len,
-                bos_id=BOS,
-                eos_id=EOS,
-            )
+            use_amp = (device.type == "cuda")
+            ctx = torch.amp.autocast("cuda") if use_amp else torch.no_grad()
+            with ctx:
+                if decoding in ("beam", "beam4", "beam_search"):
+                    generated_ids = model.generate_beam_search(
+                        src=src,
+                        src_padding_mask=src_mask,
+                        beam_size=beam_size,
+                        max_len=max_len,
+                        alpha=alpha,
+                        bos_id=BOS,
+                        eos_id=EOS,
+                    )
+                else:
+                    generated_ids = model.generate_greedy(
+                        src=src,
+                        src_padding_mask=src_mask,
+                        max_len=max_len,
+                        bos_id=BOS,
+                        eos_id=EOS,
+                    )
 
             for item_id, token_ids in zip(batch_ids, generated_ids.cpu().tolist()):
                 text = tokenizer.decode(token_ids)
@@ -208,13 +226,18 @@ def evaluate_dev_loss(
     criterion: nn.Module,
     device: torch.device,
     vocab_size: int,
+    use_amp: bool = False,
 ) -> float:
     model.eval()
     total_loss = 0.0
     total_tokens = 0
 
     for batch in dataloader:
-        loss = compute_loss(model, batch, criterion, device, vocab_size)
+        if use_amp and device.type == "cuda":
+            with torch.amp.autocast("cuda"):
+                loss = compute_loss(model, batch, criterion, device, vocab_size)
+        else:
+            loss = compute_loss(model, batch, criterion, device, vocab_size)
         non_pad_tokens = (batch["tgt_out"] != PAD).sum().item()
         total_loss += loss.item() * non_pad_tokens
         total_tokens += non_pad_tokens
@@ -233,6 +256,11 @@ def main():
     parser.add_argument("--max-steps-per-epoch", type=int, default=None, help="Limit steps for testing")
     parser.add_argument("--checkpoint-dir", type=Path, default=ROOT / "checkpoints")
     parser.add_argument("--results-dir", type=Path, default=ROOT / "results")
+    parser.add_argument("--tensorboard-dir", type=Path, default=None, help="Directory for TensorBoard logs")
+    parser.add_argument("--decoding", type=str, default=None, choices=["greedy", "beam", "beam4"], help="Decoding strategy")
+    parser.add_argument("--beam-size", type=int, default=4, help="Beam size for beam search")
+    parser.add_argument("--length-penalty", type=float, default=0.6, help="Length penalty factor for beam search")
+    parser.add_argument("--resume", action="store_true", help="Tiếp tục huấn luyện từ checkpoint hiện tại nếu có")
     args = parser.parse_args()
 
     # Load configuration
@@ -273,8 +301,9 @@ def main():
     print(f"Batch size: {batch_size} (Tích lũy gradient: {accum_steps} -> Batch hiệu dụng: {batch_size * accum_steps})", flush=True)
 
     train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, collate_fn=collate_batch)
-    dev_loader = DataLoader(dev_dataset, batch_size=batch_size, shuffle=False, collate_fn=collate_batch)
-    test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False, collate_fn=collate_batch)
+    eval_batch_size = 64
+    dev_loader = DataLoader(dev_dataset, batch_size=eval_batch_size, shuffle=False, collate_fn=collate_batch)
+    test_loader = DataLoader(test_dataset, batch_size=eval_batch_size, shuffle=False, collate_fn=collate_batch)
 
     # Initialize Transformer model
     model = Transformer(
@@ -316,15 +345,37 @@ def main():
 
     args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
     args.results_dir.mkdir(parents=True, exist_ok=True)
+    decoding_strategy = args.decoding or config.get("decoding", "greedy")
+    suffix = f"-{decoding_strategy}" if decoding_strategy != "greedy" else ""
     best_checkpoint_path = args.checkpoint_dir / f"transformer-{seed}.pt"
-    dev_hyp_path = args.results_dir / f"transformer-{seed}.dev.txt"
-    test_hyp_path = args.results_dir / f"transformer-{seed}.test.txt"
+    dev_hyp_path = args.results_dir / f"transformer-{seed}{suffix}.dev.txt"
+    test_hyp_path = args.results_dir / f"transformer-{seed}{suffix}.test.txt"
+
+    # TensorBoard SummaryWriter
+    tb_dir = args.tensorboard_dir or (args.results_dir / "tensorboard" / f"transformer-{seed}")
+    writer = SummaryWriter(log_dir=str(tb_dir))
+    print(f"TensorBoard log directory: {tb_dir}", flush=True)
 
     print("\n--- Bắt đầu vòng huấn luyện ---", flush=True)
     start_train_time = time.time()
     total_train_seconds = 0.0
 
-    for epoch in range(1, max_epochs + 1):
+    start_epoch = 1
+    if args.resume and best_checkpoint_path.exists():
+        ckpt = torch.load(best_checkpoint_path, map_location=device)
+        model.load_state_dict(ckpt["model_state_dict"])
+        if "optimizer_state_dict" in ckpt:
+            try:
+                optimizer.load_state_dict(ckpt["optimizer_state_dict"])
+            except Exception:
+                pass
+        start_epoch = ckpt.get("epoch", 0) + 1
+        best_dev_bleu = ckpt.get("dev_bleu", -1.0)
+        best_epoch = ckpt.get("epoch", 0)
+        scheduler.step_num = (best_epoch * len(train_loader)) // accum_steps
+        print(f"-> [RESUME] Đã khôi phục checkpoint Epoch {best_epoch} (Dev BLEU: {best_dev_bleu:.2f}). Bắt đầu huấn luyện tiếp từ Epoch {start_epoch}!", flush=True)
+
+    for epoch in range(start_epoch, max_epochs + 1):
         epoch_start = time.time()
 
         train_loss, steps = train_epoch(
@@ -341,7 +392,7 @@ def main():
             max_steps=args.max_steps_per_epoch,
         )
 
-        dev_loss = evaluate_dev_loss(model, dev_loader, criterion, device, vocab_size)
+        dev_loss = evaluate_dev_loss(model, dev_loader, criterion, device, vocab_size, use_amp=(scaler is not None))
 
         # Generate predictions on dev for validation BLEU
         dev_hyps, dev_decode_sec = generate_translations(
@@ -350,11 +401,21 @@ def main():
             tokenizer=tokenizer,
             device=device,
             max_len=max_decode_len,
+            decoding=decoding_strategy,
+            beam_size=args.beam_size,
+            alpha=args.length_penalty,
         )
         dev_bleu = bleu_scorer.corpus_score(dev_hyps, [dev_references]).score
 
         epoch_duration = time.time() - epoch_start
         total_train_seconds += epoch_duration
+
+        # Ghi nhận chỉ số vào TensorBoard
+        writer.add_scalar("Loss/Train", train_loss, epoch)
+        writer.add_scalar("Loss/Dev", dev_loss, epoch)
+        writer.add_scalar("Metric/Dev_BLEU", dev_bleu, epoch)
+        writer.add_scalar("Hyperparameters/Learning_Rate", scheduler.rate(), epoch)
+        writer.flush()
 
         print(
             f"Epoch {epoch:02d}/{max_epochs:02d} | "
@@ -396,6 +457,10 @@ def main():
                 print(f"\n[Early Stopping] Dev BLEU không cải thiện sau {patience} epoch liên tiếp.", flush=True)
                 break
 
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+
+    writer.close()
     print(f"\n=== Huấn luyện hoàn tất! Checkpoint tốt nhất tại Epoch {best_epoch} với Dev BLEU = {best_dev_bleu:.2f} ===")
 
     # Load best checkpoint for final evaluation
@@ -405,11 +470,17 @@ def main():
 
     # Final Dev Decode & Timing
     print("\n--- Đang sinh bản dịch cuối cùng trên tập Dev và Test ---")
-    dev_hyps, dev_decode_seconds = generate_translations(model, dev_loader, tokenizer, device, max_len=max_decode_len)
+    dev_hyps, dev_decode_seconds = generate_translations(
+        model, dev_loader, tokenizer, device, max_len=max_decode_len,
+        decoding=decoding_strategy, beam_size=args.beam_size, alpha=args.length_penalty
+    )
     write_lines(dev_hyp_path, dev_hyps)
     print(f"Dev: {len(dev_hyps)} câu sinh trong {dev_decode_seconds:.2f}s ({len(dev_hyps) / dev_decode_seconds:.1f} câu/giây)")
 
-    test_hyps, test_decode_seconds = generate_translations(model, test_loader, tokenizer, device, max_len=max_decode_len)
+    test_hyps, test_decode_seconds = generate_translations(
+        model, test_loader, tokenizer, device, max_len=max_decode_len,
+        decoding=decoding_strategy, beam_size=args.beam_size, alpha=args.length_penalty
+    )
     write_lines(test_hyp_path, test_hyps)
     print(f"Test: {len(test_hyps)} câu sinh trong {test_decode_seconds:.2f}s ({len(test_hyps) / test_decode_seconds:.1f} câu/giây)")
 
@@ -422,7 +493,7 @@ def main():
     runs_dir.mkdir(parents=True, exist_ok=True)
     selections_dir.mkdir(parents=True, exist_ok=True)
 
-    dev_run_output = runs_dir / f"transformer-{seed}.dev.json"
+    dev_run_output = runs_dir / f"transformer-{seed}{suffix}.dev.json"
     if dev_run_output.exists():
         dev_run_output.unlink()
 
@@ -433,7 +504,7 @@ def main():
         seed=seed,
         checkpoint=best_checkpoint_path,
         config=args.config,
-        decoding=config.get("decoding", "greedy"),
+        decoding=decoding_strategy,
         hyp=dev_hyp_path,
         hyp_format="text",
         output=dev_run_output,
@@ -448,12 +519,14 @@ def main():
     print(f"[DEV SCORE] SacreBLEU: {dev_eval_result['bleu']:.2f} | Chi tiết: {dev_run_output}")
 
     # 2. Freeze selection based on DEV
-    selection_output = selections_dir / f"transformer-{seed}.json"
+    selection_output = selections_dir / f"transformer-{seed}{suffix}.json"
+    if selection_output.exists():
+        selection_output.unlink()
     freeze([str(dev_run_output)], selection_output)
     print(f"[FREEZE] Đã khóa selection cho tập test: {selection_output}")
 
     # 3. Score TEST with locked selection
-    test_run_output = runs_dir / f"transformer-{seed}.test.json"
+    test_run_output = runs_dir / f"transformer-{seed}{suffix}.test.json"
     if test_run_output.exists():
         test_run_output.unlink()
 
@@ -463,7 +536,7 @@ def main():
         seed=seed,
         checkpoint=best_checkpoint_path,
         config=args.config,
-        decoding=config.get("decoding", "greedy"),
+        decoding=decoding_strategy,
         hyp=test_hyp_path,
         hyp_format="text",
         output=test_run_output,

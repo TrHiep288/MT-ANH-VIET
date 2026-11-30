@@ -74,8 +74,8 @@ def plot_attention_map(src_tokens, tgt_tokens, attention_matrix):
     return fig
 
 
-def translate(text: str):
-    """Dịch câu tiếng Anh sang tiếng Việt và vẽ bản đồ chú ý."""
+def translate(text: str, decoding_choice: str = "Beam Search (k=4)"):
+    """Dịch câu tiếng Anh sang tiếng Việt bằng Greedy hoặc Beam Search và vẽ bản đồ chú ý."""
     if not text or not text.strip():
         return "Vui lòng nhập câu tiếng Anh cần dịch.", None
 
@@ -84,13 +84,21 @@ def translate(text: str):
     src_tensor = torch.tensor([src_ids], dtype=torch.long, device=device)
     src_mask = torch.zeros_like(src_tensor, dtype=torch.bool, device=device)
 
-    # Giải mã tham lam
     with torch.no_grad():
-        generated_ids = model.generate_greedy(
-            src=src_tensor,
-            src_padding_mask=src_mask,
-            max_len=150,
-        )
+        if "Beam" in decoding_choice:
+            generated_ids = model.generate_beam_search(
+                src=src_tensor,
+                src_padding_mask=src_mask,
+                beam_size=4,
+                max_len=150,
+                alpha=0.6,
+            )
+        else:
+            generated_ids = model.generate_greedy(
+                src=src_tensor,
+                src_padding_mask=src_mask,
+                max_len=150,
+            )
 
     out_ids = generated_ids[0].cpu().tolist()
     vi_translation = tokenizer.decode(out_ids)
@@ -117,11 +125,18 @@ def translate(text: str):
 # Giao diện Gradio Web
 demo = gr.Interface(
     fn=translate,
-    inputs=gr.Textbox(
-        lines=3,
-        placeholder="Nhập câu tiếng Anh tại đây... (Ví dụ: I love studying deep learning and neural networks .)",
-        label="Câu tiếng Anh (English)",
-    ),
+    inputs=[
+        gr.Textbox(
+            lines=3,
+            placeholder="Nhập câu tiếng Anh tại đây... (Ví dụ: I love studying deep learning and neural networks .)",
+            label="Câu tiếng Anh (English)",
+        ),
+        gr.Radio(
+            choices=["Beam Search (k=4)", "Greedy Search"],
+            value="Beam Search (k=4)",
+            label="Chiến lược giải mã (Decoding Strategy)",
+        ),
+    ],
     outputs=[
         gr.Textbox(lines=3, label="Bản dịch tiếng Việt (Vietnamese Translation)"),
         gr.Plot(label="Trực quan hóa Bản đồ chú ý (Cross-Attention Heatmap)"),
@@ -131,14 +146,14 @@ demo = gr.Interface(
         "<b>Bài tập lớn môn Học sâu (Đề tài 8)</b><br>"
         "<b>Thành viên phụ trách Transformer:</b> Ngô Trọng Hiệp (MSSV: 24022325)<br>"
         "<b>Kiến trúc:</b> Transformer thu gọn (3 tầng Encoder, 3 tầng Decoder, 4 Heads, d_model = 256, ~9.8M tham số).<br>"
-        "<b>Chất lượng dịch:</b> Điểm SacreBLEU trên tập Test (tst2013) đạt <b>27.34 BLEU</b>.<br>"
-        "<i>Mẹo: Hãy nhập một câu hoàn chỉnh (có chủ ngữ, vị ngữ và dấu câu) hoặc bấm vào các câu ví dụ mẫu bên dưới để có bản dịch tự nhiên nhất.</i>"
+        "<b>Giải mã & Đánh giá:</b> Hỗ trợ cả <i>Beam Search (k=4, length penalty=0.6)</i> và <i>Greedy Search</i>.<br>"
+        "<i>Mẹo: Hãy nhập một câu hoàn chỉnh (có chủ ngữ, vị ngữ và dấu câu) hoặc chọn câu ví dụ mẫu bên dưới.</i>"
     ),
     examples=[
-        ["When I was little , I thought my country was the best on the planet ."],
-        ["I love studying deep learning and neural networks ."],
-        ["Artificial intelligence will change the world in the future ."],
-        ["Although I often wondered about the outside world , I thought I would spend my entire life in North Korea ."],
+        ["When I was little , I thought my country was the best on the planet .", "Beam Search (k=4)"],
+        ["I love studying deep learning and neural networks .", "Beam Search (k=4)"],
+        ["Artificial intelligence will change the world in the future .", "Beam Search (k=4)"],
+        ["Although I often wondered about the outside world , I thought I would spend my entire life in North Korea .", "Beam Search (k=4)"],
     ],
     theme=gr.themes.Soft(),
 )
