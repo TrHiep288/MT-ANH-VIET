@@ -1,4 +1,4 @@
-name: Data and evaluation tests
+name: Project tests
 on: [push, pull_request]
 jobs:
   test:
@@ -11,4 +11,5 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements-data.txt
       - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install tensorboard==2.21.0 tqdm
       - run: python -m pytest -q

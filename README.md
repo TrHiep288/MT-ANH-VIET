@@ -42,11 +42,32 @@ Xem [hướng dẫn tái lập và bàn giao cho Hoàng/Hiệp](docs/data-and-ev
 [kiểm tra căn chỉnh](reports/alignment_audit.md),
 [thống kê dữ liệu](reports/data_statistics.json) và [thống kê BPE](reports/bpe_statistics.json).
 
-## Huấn luyện
-Phần LSTM do Lương Quang Hoàng, Transformer do Ngô Trọng Hiệp triển khai tiếp.
-Chưa có `src.train` hoặc checkpoint đã huấn luyện.
-Hai mô hình dùng `src.dataset.TranslationDataset`, `collate_batch` và
-`src.tokenizer.SharedTokenizer` theo giao diện trong tài liệu bàn giao.
+## Huấn luyện Seq2seq
+LSTM encoder hai chiều, LSTM decoder và Bahdanau attention đã được triển khai
+trong `src/models/seq2seq/`. `scripts/train_seq2seq.py` dùng
+`TranslationDataset`, batch theo độ dài, teacher forcing, AMP, TensorBoard,
+checkpoint tốt nhất theo dev BLEU và dừng sớm. Lượt train chính thức dùng
+toàn bộ 132.137 cặp, batch 16, seed 42 trên Tesla T4. Checkpoint được chọn
+ở epoch 14; training dừng sau epoch 18.
+
+Nếu tái huấn luyện trên GPU, chạy từ một bản project có quyền ghi và dữ liệu
+đã chuẩn bị. Script tự tạo thư mục kết quả mới trong `runs/`:
+
+```bash
+python scripts/train_seq2seq.py --device cuda --seed 42
+```
+
+Config mặc định hiện dùng batch 16. Config của lượt train gốc được lưu cùng
+checkpoint trong `runs/seq2seq_b16_seed42/config.json`; bản sao để đối chiếu
+nằm trong `reports/seq2seq_b16_seed42/config.json`.
+Log TensorBoard nằm trong `results/tensorboard/`. Model Transformer là phần
+riêng do thành viên còn lại phụ trách.
+
+Để xem đường train loss, dev loss, dev BLEU và learning rate:
+
+```bash
+tensorboard --logdir results/tensorboard
+```
 
 ## Đánh giá
 `python -m src.evaluate score` chấm file dự đoán bằng SacreBLEU 13a, phân biệt hoa/thường.
@@ -54,22 +75,55 @@ Hai mô hình dùng `src.dataset.TranslationDataset`, `collate_batch` và
 Chấm **test** bắt buộc có selection đã khóa và các hash trùng khớp.
 Xem lệnh đầy đủ trong [tài liệu](docs/data-and-evaluation.md#chấm-điểm-và-khóa-test).
 
+`scripts/predict_seq2seq.py` sinh bản dịch từ checkpoint, giữ đúng thứ tự
+dev/test. Bản gốc của predictions và kết quả chấm nằm trong
+`runs/seq2seq_b16_seed42/`; bản sao các file nhỏ để bàn giao nằm trong
+`reports/seq2seq_b16_seed42/`. Thư mục báo cáo có `dev_score.json`,
+`selection.json`, `test_score.json`, predictions, config, lịch sử train và
+bảng tổng hợp. Các file này giữ nguyên nội dung để có thể đối chiếu hash.
+
 ## Kết quả
-Chưa có kết quả mô hình thật. Khi có predictions, chạy
-`python scripts/summarize_results.py --results <file-json...> --output-dir results`
-để tạo bảng BLEU, số tham số, thời gian, tốc độ giải mã và mean/std theo seed.
-Xem [trạng thái kết quả](results/README.md).
+| Mô hình | Seed | Dev BLEU | Test BLEU | Số tham số |
+|---|---:|---:|---:|---:|
+| Seq2seq LSTM + Bahdanau | 42 | 19,36 | 21,28 | 10.805.672 |
+
+Đây là corpus SacreBLEU với greedy decoding. Một seed nên chưa có độ lệch
+chuẩn. Test được giải mã trên CPU, chưa ghi thời gian; không so tốc độ này với
+dev giải mã trên T4. Xem [bảng kết quả](reports/seq2seq_b16_seed42/summary.md)
+và [phân tích 20 câu cùng attention maps](reports/seq2seq_b16_seed42/analysis.md).
+
+## Minh họa và phân tích
+Sau khi đặt `best.pt` trong `runs/seq2seq_b16_seed42/` và dữ liệu ở `data/`:
+
+```bash
+python demo/app_seq2seq.py
+```
+
+Mở `http://127.0.0.1:7860` để nhập câu tiếng Anh, xem bản dịch và heatmap
+attention theo token BPE. App chỉ nạp checkpoint một lần khi khởi động.
+Nếu muốn tái tạo 20 ví dụ test, BLEU theo độ dài và ba heatmap:
+
+```bash
+python scripts/analyze_seq2seq.py --device cpu
+```
+
+Lệnh phân tích cần `test_predictions.txt` và `best.pt` đã tải về. Bảng
+20 câu dùng chọn mẫu cố định, không dùng để chọn lại model theo test.
+
+Xem thêm [trạng thái kết quả của nhóm](results/README.md).
+
+### Bàn giao dữ liệu và checkpoint
+`data/`, `runs/`, `results/tensorboard/` và các file `.pt` được bỏ qua bởi
+Git. Người nhận nhánh cần chuẩn bị dữ liệu theo mục **Dữ liệu** và nhận
+`best.pt` riêng để chạy demo; không cần `last.pt` nếu chỉ suy luận.
+Các bản ghi và predictions nhỏ trong `reports/seq2seq_b16_seed42/` được đưa
+lên Git để kiểm tra kết quả mà không cần đưa checkpoint lớn vào repository.
 
 ## Cấu trúc thư mục
-- `scripts/`: download, tiền xử lý, học BPE, tổng hợp bảng.
-- `src/`: dữ liệu, tokenizer, batch, scorer; `src/models/` dành cho hai kiến trúc.
+- `scripts/`: download, tiền xử lý, học BPE, train/predict Seq2seq, phân tích và tổng hợp bảng.
+- `src/`: dữ liệu, tokenizer, batch, scorer; `src/models/seq2seq/`, `src/inference/` và `src/analysis/` là phần LSTM.
+- `demo/`: giao diện Gradio dịch một câu và hiển thị attention.
 - `configs/`: nguồn dữ liệu/checksum và danh sách loại có lý do.
-- `reports/`: thống kê thực tế và kiểm tra căn chỉnh.
+- `reports/`: thống kê, kiểm tra căn chỉnh và báo cáo Seq2seq.
 - `docs/`: giao diện tích hợp và quy trình không dùng test để tuning.
 - `tests/`: kiểm thử bằng fixture nhỏ; CI không cần tải corpus.
-
-## Công cụ AI đã dùng
-Codex hỗ trợ triển khai và kiểm thử pipeline dữ liệu, BPE, batch, SacreBLEU,
-quy trình dev/test, thống kê và tài liệu bàn giao; hỗ trợ rà soát mẫu căn chỉnh.
-Thành viên cần đọc, hiểu và kiểm tra lại trước khi nộp; chưa có kết quả huấn luyện
-nào được tạo hoặc giả lập để báo cáo như thực nghiệm thật.
