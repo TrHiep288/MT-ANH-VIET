@@ -2,10 +2,10 @@
 
 ## Phạm vi và giao diện với hai thành viên
 
-Hoàng triển khai LSTM hai chiều + decoder LSTM, Bahdanau attention, teacher forcing,
-greedy decoding và huấn luyện. Hiệp triển khai Transformer, positional encoding,
-attention/mask, Adam/warm-up và huấn luyện. Nhánh này cung cấp dữ liệu, tokenizer,
-batch và chấm điểm dùng chung; chưa có mô hình hoặc checkpoint đã huấn luyện.
+Hoàng đã triển khai LSTM hai chiều + decoder LSTM, Bahdanau attention, teacher
+forcing, greedy decoding và huấn luyện. Hiệp phụ trách Transformer, positional
+encoding, attention/mask, Adam/warm-up và huấn luyện. Phần dữ liệu cung cấp
+tokenizer, batch và chấm điểm dùng chung; kết quả LSTM đã được bổ sung vào project.
 
 Hai mô hình dùng **cùng** `data/manifest.json`, `data/bpe/metadata.json`, vocabulary
 và reference. Khi lưu checkpoint, lưu thêm hash của hai manifest này. Không tự
@@ -181,12 +181,13 @@ python scripts/summarize_results.py --results results/runs/seq2seq-42.test.json 
 Tạo `runs.csv` (BLEU, số tham số, thời gian, câu/giây, signature và hash) và
 `summary.md` (mean và sample std theo seed). Chỉ gộp cấu hình, device, dữ liệu,
 tokenizer, reference và metric giống nhau. Một seed có std=N/A. Mỗi nhóm/seed
-chỉ nhận một kết quả; không tự chọn bản tốt nhất bằng test. Hiện chưa có kết quả
-mô hình thật vì hai phần model/training chưa được triển khai.
+chỉ nhận một kết quả; không tự chọn bản tốt nhất bằng test. Seq2seq LSTM đã có
+kết quả tại `reports/seq2seq_b16_seed42/`; phần Transformer được bổ sung khi
+thành viên phụ trách hoàn thành.
 
-Sau khi khóa lựa chọn và hoàn tất test, nhóm thực hiện phân tích 20 câu theo độ
-dài nguồn và attention maps theo proposal; đây là phần phân tích chung, không
-phải kết quả được tạo sẵn trong nhánh này.
+Sau khi khóa lựa chọn và hoàn tất test, phần Seq2seq đã phân tích 20 câu theo
+độ dài nguồn và xuất ba attention maps tại `reports/seq2seq_b16_seed42/`.
+Phân tích này chỉ dùng để giải thích kết quả, không dùng để chọn lại checkpoint.
 
 ## Kiểm thử
 

@@ -1,7 +1,10 @@
-# torch cài riêng theo CUDA của máy (xem README)
+# PyTorch cài riêng phù hợp CPU/CUDA; trên Kaggle kiểm tra bản GPU có sẵn.
+# Chỉ khai báo dependency của dự án, không xuất toàn bộ môi trường bằng pip freeze.
 numpy
-pyyaml
+PyYAML
 tqdm
 matplotlib
+tensorboard==2.21.0
+gradio==6.32.0
+
 -r requirements-data.txt
-wandb

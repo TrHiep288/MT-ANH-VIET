@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "model": "seq2seq",
+  "architecture": {
+    "embedding_dim": 256,
+    "encoder_hidden_size": 128,
+    "num_encoder_layers": 2,
+    "encoder_bidirectional": true,
+    "decoder_hidden_size": 256,
+    "num_decoder_layers": 2,
+    "attention_type": "bahdanau",
+    "attention_dim": 256,
+    "dropout": 0.1,
+    "share_embeddings": false
+  },
+  "data": {
+    "vocab_size_source": "tokenizer",
+    "max_train_length": null,
+    "truncate": false
+  },
+  "batching": {
+    "batch_size": 16,
+    "strategy": "length_bucket",
+    "bucket_size_multiplier": 50,
+    "shuffle_train": true,
+    "shuffle_eval": false,
+    "drop_last": false
+  },
+  "training": {
+    "optimizer": "adam",
+    "learning_rate": 0.001,
+    "loss": "cross_entropy",
+    "ignore_padding": true,
+    "teacher_forcing_ratio": 1.0,
+    "gradient_clip_norm": 1.0,
+    "max_epochs": 30,
+    "early_stopping_metric": "dev_bleu",
+    "early_stopping_patience": 4,
+    "amp": true,
+    "amp_dtype": "float16"
+  },
+  "decoding": {
+    "strategy": "greedy",
+    "max_new_tokens": 150,
+    "precision": "float32",
+    "suppress_tokens": ["<pad>", "<bos>"]
+  },
+  "logging": {
+    "backend": "tensorboard",
+    "log_root": "results/tensorboard",
+    "log_every_epochs": 1,
+    "step_unit": "epoch",
+    "tags": {
+      "train_loss": "Loss/Train",
+      "dev_loss": "Loss/Dev",
+      "dev_bleu": "Metric/Dev_BLEU",
+      "learning_rate": "Hyperparameters/Learning_Rate"
+    }
+  }
+}
