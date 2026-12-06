@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "selected_on": "dev",
+  "criterion": "maximum corpus BLEU; first input wins ties",
+  "model": "transformer",
+  "seed": 42,
+  "checkpoint_sha256": "e1d851e0193dd11f72202b0b1620e2a853383c9e6a791be1568d924d9a49d776",
+  "config_sha256": "e713084cdf8dbd0eb0658cefd6bac710006995d713313d636b7386d8d3e71e40",
+  "decoding": "greedy",
+  "data_manifest_sha256": "d85170344cbfe46a4e9f460a799b227665b4a90d21fdb8cb33148754c10eb6cf",
+  "tokenizer_metadata_sha256": "c29eb2a7494e365019dbcaf46fcc846948fadbcca519ad963605191d97dd62e3",
+  "dev_bleu": 24.23782551267561,
+  "created_utc": "2026-12-06T07:29:22.667303+00:00",
+  "selected_dev_result": "transformer-42.dev.json",
+  "selected_dev_result_sha256": "c3d8a01adb019744ea2479a5e62842ad6a9c73c59d7d7d6be4ff8c52157f3c85",
+  "candidate_results": [
+    {
+      "file": "transformer-42.dev.json",
+      "sha256": "c3d8a01adb019744ea2479a5e62842ad6a9c73c59d7d7d6be4ff8c52157f3c85",
+      "dev_bleu": 24.23782551267561
+    }
+  ]
+}

@@ -23,12 +23,12 @@ class EncoderLayer(nn.Module):
         super().__init__()
         # Khối con 1: Tự chú ý (Self-Attention)
         self.self_attn = MultiHeadAttention(d_model=d_model, nhead=nhead, dropout=dropout)
-        self.norm1 = nn.LayerNorm(d_model)
-        self.dropout1 = nn.Dropout(p=dropout)
-
         # Khối con 2: Mạng truyền thẳng (Feed-Forward Network)
         self.ffn = PositionwiseFeedForward(d_model=d_model, d_ff=d_ff, dropout=dropout)
+
+        self.norm1 = nn.LayerNorm(d_model)
         self.norm2 = nn.LayerNorm(d_model)
+        self.dropout1 = nn.Dropout(p=dropout)
         self.dropout2 = nn.Dropout(p=dropout)
 
     def forward(self, src: torch.Tensor, src_mask: Optional[torch.Tensor] = None) -> torch.Tensor:

@@ -260,6 +260,7 @@ def main():
     parser.add_argument("--decoding", type=str, default=None, choices=["greedy", "beam", "beam4"], help="Decoding strategy")
     parser.add_argument("--beam-size", type=int, default=4, help="Beam size for beam search")
     parser.add_argument("--length-penalty", type=float, default=0.6, help="Length penalty factor for beam search")
+    parser.add_argument("--run-name", type=str, default=None, help="Tên tiền tố lưu checkpoint/kết quả (mặc định lấy theo tên file config)")
     parser.add_argument("--resume", action="store_true", help="Tiếp tục huấn luyện từ checkpoint hiện tại nếu có")
     args = parser.parse_args()
 
@@ -301,7 +302,7 @@ def main():
     print(f"Batch size: {batch_size} (Tích lũy gradient: {accum_steps} -> Batch hiệu dụng: {batch_size * accum_steps})", flush=True)
 
     train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, collate_fn=collate_batch)
-    eval_batch_size = 64
+    eval_batch_size = batch_size
     dev_loader = DataLoader(dev_dataset, batch_size=eval_batch_size, shuffle=False, collate_fn=collate_batch)
     test_loader = DataLoader(test_dataset, batch_size=eval_batch_size, shuffle=False, collate_fn=collate_batch)
 
@@ -345,14 +346,15 @@ def main():
 
     args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
     args.results_dir.mkdir(parents=True, exist_ok=True)
+    exp_prefix = args.run_name or args.config.stem
     decoding_strategy = args.decoding or config.get("decoding", "greedy")
     suffix = f"-{decoding_strategy}" if decoding_strategy != "greedy" else ""
-    best_checkpoint_path = args.checkpoint_dir / f"transformer-{seed}.pt"
-    dev_hyp_path = args.results_dir / f"transformer-{seed}{suffix}.dev.txt"
-    test_hyp_path = args.results_dir / f"transformer-{seed}{suffix}.test.txt"
+    best_checkpoint_path = args.checkpoint_dir / f"{exp_prefix}-{seed}.pt"
+    dev_hyp_path = args.results_dir / f"{exp_prefix}-{seed}{suffix}.dev.txt"
+    test_hyp_path = args.results_dir / f"{exp_prefix}-{seed}{suffix}.test.txt"
 
     # TensorBoard SummaryWriter
-    tb_dir = args.tensorboard_dir or (args.results_dir / "tensorboard" / f"transformer-{seed}")
+    tb_dir = args.tensorboard_dir or (args.results_dir / "tensorboard" / f"{exp_prefix}-{seed}")
     writer = SummaryWriter(log_dir=str(tb_dir))
     print(f"TensorBoard log directory: {tb_dir}", flush=True)
 
@@ -366,13 +368,25 @@ def main():
         model.load_state_dict(ckpt["model_state_dict"])
         if "optimizer_state_dict" in ckpt:
             try:
-                optimizer.load_state_dict(ckpt["optimizer_state_dict"])
+                opt_state = ckpt["optimizer_state_dict"]
+                model_params = [p for group in optimizer.param_groups for p in group["params"]]
+                saved_states = opt_state.get("state", {})
+                shape_ok = all(
+                    saved_states[i]["exp_avg"].shape == p.shape
+                    for i, p in enumerate(model_params)
+                    if i in saved_states and "exp_avg" in saved_states[i]
+                )
+                if shape_ok:
+                    optimizer.load_state_dict(opt_state)
+                else:
+                    print("-> [RESUME] Thứ tự tham số optimizer thay đổi, khởi tạo lại trạng thái Adam.", flush=True)
             except Exception:
                 pass
         start_epoch = ckpt.get("epoch", 0) + 1
         best_dev_bleu = ckpt.get("dev_bleu", -1.0)
         best_epoch = ckpt.get("epoch", 0)
-        scheduler.step_num = (best_epoch * len(train_loader)) // accum_steps
+        total_train_seconds = ckpt.get("total_train_seconds", 0.0)
+        scheduler.step_num = ckpt.get("scheduler_step_num", (best_epoch * len(train_loader)) // accum_steps)
         print(f"-> [RESUME] Đã khôi phục checkpoint Epoch {best_epoch} (Dev BLEU: {best_dev_bleu:.2f}). Bắt đầu huấn luyện tiếp từ Epoch {start_epoch}!", flush=True)
 
     for epoch in range(start_epoch, max_epochs + 1):
@@ -391,6 +405,9 @@ def main():
             accum_steps=accum_steps,
             max_steps=args.max_steps_per_epoch,
         )
+
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
 
         dev_loss = evaluate_dev_loss(model, dev_loader, criterion, device, vocab_size, use_amp=(scaler is not None))
 
@@ -441,6 +458,8 @@ def main():
                     "model_state_dict": model.state_dict(),
                     "optimizer_state_dict": optimizer.state_dict(),
                     "dev_bleu": dev_bleu,
+                    "scheduler_step_num": scheduler.step_num,
+                    "total_train_seconds": total_train_seconds,
                     "config": config,
                     "seed": seed,
                 },
@@ -493,7 +512,7 @@ def main():
     runs_dir.mkdir(parents=True, exist_ok=True)
     selections_dir.mkdir(parents=True, exist_ok=True)
 
-    dev_run_output = runs_dir / f"transformer-{seed}{suffix}.dev.json"
+    dev_run_output = runs_dir / f"{exp_prefix}-{seed}{suffix}.dev.json"
     if dev_run_output.exists():
         dev_run_output.unlink()
 
@@ -519,14 +538,14 @@ def main():
     print(f"[DEV SCORE] SacreBLEU: {dev_eval_result['bleu']:.2f} | Chi tiết: {dev_run_output}")
 
     # 2. Freeze selection based on DEV
-    selection_output = selections_dir / f"transformer-{seed}{suffix}.json"
+    selection_output = selections_dir / f"{exp_prefix}-{seed}{suffix}.json"
     if selection_output.exists():
         selection_output.unlink()
     freeze([str(dev_run_output)], selection_output)
     print(f"[FREEZE] Đã khóa selection cho tập test: {selection_output}")
 
     # 3. Score TEST with locked selection
-    test_run_output = runs_dir / f"transformer-{seed}{suffix}.test.json"
+    test_run_output = runs_dir / f"{exp_prefix}-{seed}{suffix}.test.json"
     if test_run_output.exists():
         test_run_output.unlink()
 
