@@ -163,9 +163,24 @@ minh file predictions thực sự do checkpoint khai báo sinh ra. Nhóm cần r
 training loop: chỉ train để cập nhật trọng số, chỉ dev để chọn epoch/siêu tham số;
 chốt toàn bộ trial trước khi test, không chọn lại dựa trên BLEU test.
 
-Beam4 là mở rộng: chọn cấu hình trên dev, ghi đầy đủ giới hạn/penalty vào config,
-freeze với `--decoding beam4`, báo riêng khỏi greedy. Không so trực tiếp BLEU này
-với con số 23,3 từ tài liệu nếu quy trình chấm khác.
+Beam4 là mở rộng suy luận, dùng checkpoint đã train và không cần train lại.
+Seq2seq hỗ trợ `beam_size=4`, GNMT `alpha=0.6`, `max_new_tokens=149`; giới hạn
+149 đếm token được sinh, không tính BOS. Cấu hình nằm riêng trong
+`configs/seq2seq_beam4.json`; giữ nguyên cấu hình Greedy của checkpoint.
+Chọn cấu hình trên dev, ghi đầy đủ giới hạn/penalty vào config, freeze với
+`--decoding beam4`, rồi báo BLEU riêng khỏi Greedy.
+
+```powershell
+python scripts/predict_seq2seq.py --checkpoint runs/seq2seq_b16_seed42/best.pt --split dev --output runs/seq2seq_b16_seed42/dev_beam4_predictions.txt --decoding beam4 --beam-size 4 --alpha 0.6 --max-new-tokens 149
+python -m src.evaluate score --data-dir data --split dev --hyp runs/seq2seq_b16_seed42/dev_beam4_predictions.txt --model seq2seq --seed 42 --checkpoint runs/seq2seq_b16_seed42/best.pt --config configs/seq2seq_beam4.json --decoding beam4 --output runs/seq2seq_b16_seed42/dev_beam4_score.json
+python -m src.evaluate freeze --dev-results runs/seq2seq_b16_seed42/dev_beam4_score.json --output runs/seq2seq_b16_seed42/selection_beam4.json
+python scripts/predict_seq2seq.py --checkpoint runs/seq2seq_b16_seed42/best.pt --split test --output runs/seq2seq_b16_seed42/test_beam4_predictions.txt --decoding beam4 --beam-size 4 --alpha 0.6 --max-new-tokens 149
+python -m src.evaluate score --data-dir data --split test --hyp runs/seq2seq_b16_seed42/test_beam4_predictions.txt --model seq2seq --seed 42 --checkpoint runs/seq2seq_b16_seed42/best.pt --config configs/seq2seq_beam4.json --decoding beam4 --selection runs/seq2seq_b16_seed42/selection_beam4.json --output runs/seq2seq_b16_seed42/test_beam4_score.json
+```
+
+Không ghi đè predictions, score hoặc selection Greedy. Không dùng test để chọn
+alpha hay cấu hình beam. Không so trực tiếp BLEU Beam Search với con số 23,3 từ
+tài liệu nếu quy trình chấm khác.
 
 ## Tổng hợp kết quả thật
 

@@ -51,21 +51,32 @@ def parse_args(argv=None):
 def build_demo(predictor: Seq2SeqPredictor) -> gr.Blocks:
     """Tạo giao diện; giữ predictor trong bộ nhớ để dùng lại cho mỗi câu."""
 
-    def translate_and_plot(text: str):
+    def translate_and_plot(text: str, decoding_choice: str):
         if not text or not text.strip():
             raise gr.Error("Hãy nhập một câu tiếng Anh.")
+        strategy = "beam4" if decoding_choice.startswith("Beam Search") else "greedy"
         try:
-            result = predictor.translate(text, return_attention=True)
+            result = predictor.translate(
+                text,
+                return_attention=True,
+                strategy=strategy,
+            )
         except ValueError as error:
             raise gr.Error(str(error)) from error
         figure = build_attention_figure(
             result, title="", cmap="Blues", show_colorbar=False
         )
-        status = (
+        finish_status = (
             "Đã sinh token kết thúc câu."
             if result["finished"]
             else "Bản dịch đã chạm giới hạn số token sinh."
         )
+        strategy_status = (
+            "Beam Search (k=4, alpha=0.6, tối đa 149 token). "
+            if strategy == "beam4"
+            else "Greedy. "
+        )
+        status = strategy_status + finish_status
         return result["translation"], figure, status
 
     with gr.Blocks(title="Dịch máy Anh–Việt | Seq2seq LSTM") as demo:
@@ -95,6 +106,11 @@ def build_demo(predictor: Seq2SeqPredictor) -> gr.Blocks:
                 )
         with gr.Group(elem_classes="mt-result-card"):
             gr.HTML('<div class="mt-result-heading">Seq2seq LSTM</div>')
+            decoding = gr.Radio(
+                choices=("Greedy", "Beam Search (k=4, alpha=0.6)"),
+                value="Greedy",
+                label="Chiến lược giải mã",
+            )
             translation = gr.Textbox(
                 show_label=False,
                 lines=2,
@@ -115,8 +131,8 @@ def build_demo(predictor: Seq2SeqPredictor) -> gr.Blocks:
             )
             status = gr.Markdown(elem_classes="mt-status")
         outputs = [translation, plot, status]
-        submit.click(translate_and_plot, inputs=source, outputs=outputs)
-        source.submit(translate_and_plot, inputs=source, outputs=outputs)
+        submit.click(translate_and_plot, inputs=[source, decoding], outputs=outputs)
+        source.submit(translate_and_plot, inputs=[source, decoding], outputs=outputs)
     return demo
 
 

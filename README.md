@@ -76,7 +76,11 @@ Chấm **test** bắt buộc có selection đã khóa và các hash trùng khớ
 Xem lệnh đầy đủ trong [tài liệu](docs/data-and-evaluation.md#chấm-điểm-và-khóa-test).
 
 `scripts/predict_seq2seq.py` sinh bản dịch từ checkpoint, giữ đúng thứ tự
-dev/test. Bản gốc của predictions và kết quả chấm nằm trong
+dev/test. Script hỗ trợ Greedy và Beam Search k=4 với GNMT alpha=0,6; Beam
+Search dùng lại checkpoint đã train và giới hạn 149 token sinh. Cấu hình Beam
+Search được lưu riêng trong `configs/seq2seq_beam4.json`; hướng dẫn chấm dev,
+freeze rồi chấm test nằm trong [tài liệu đánh giá](docs/data-and-evaluation.md).
+Bản gốc của predictions và kết quả chấm Greedy nằm trong
 `runs/seq2seq_b16_seed42/`; bản sao các file nhỏ để bàn giao nằm trong
 `reports/seq2seq_b16_seed42/`. Thư mục báo cáo có `dev_score.json`,
 `selection.json`, `test_score.json`, predictions, config, lịch sử train và
@@ -100,7 +104,8 @@ python demo/app_seq2seq.py
 ```
 
 Mở `http://127.0.0.1:7860` để nhập câu tiếng Anh, xem bản dịch và heatmap
-attention theo token BPE. App chỉ nạp checkpoint một lần khi khởi động.
+attention theo token BPE. Có thể chọn Greedy hoặc Beam Search k=4, alpha=0,6.
+App chỉ nạp checkpoint một lần khi khởi động.
 Nếu muốn tái tạo 20 ví dụ test, BLEU theo độ dài và ba heatmap:
 
 ```bash
