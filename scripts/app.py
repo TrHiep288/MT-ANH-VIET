@@ -16,10 +16,9 @@ os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import torch
-import matplotlib.pyplot as plt
-import matplotlib.ticker as ticker
 import gradio as gr
 
+from scripts.plot_week5_figures import render_attention_heatmap
 from src.data import ROOT, read_json
 from src.models import Transformer
 from src.tokenizer import SharedTokenizer, BOS, EOS
@@ -54,24 +53,12 @@ print("Mô hình đã sẵn sàng cho Demo!\n")
 
 def plot_attention_map(src_tokens, tgt_tokens, attention_matrix):
     """Vẽ biểu đồ nhiệt (Heatmap) thể hiện trọng số Cross-Attention giữa tiếng Anh và tiếng Việt."""
-    plt.rcParams["font.sans-serif"] = ["Segoe UI", "Arial", "DejaVu Sans", "sans-serif"]
-    plt.rcParams["axes.unicode_minus"] = False
-
-    fig, ax = plt.subplots(figsize=(max(6, len(src_tokens) * 0.6), max(5, len(tgt_tokens) * 0.45)))
-    cax = ax.matshow(attention_matrix, cmap="Blues")
-    fig.colorbar(cax, fraction=0.046, pad=0.04)
-
-    ax.set_xticks(range(len(src_tokens)))
-    ax.set_yticks(range(len(tgt_tokens)))
-
-    ax.set_xticklabels(src_tokens, rotation=45, ha="left", fontsize=9)
-    ax.set_yticklabels(tgt_tokens, fontsize=9)
-
-    ax.set_xlabel("Từ tiếng Anh (Source)", fontsize=11, fontweight="bold", labelpad=10)
-    ax.set_ylabel("Từ tiếng Việt (Target)", fontsize=11, fontweight="bold")
-    ax.set_title("Bản đồ liên kết chú ý (Cross-Attention Alignment)", fontsize=12, pad=15)
-    plt.tight_layout()
-    return fig
+    return render_attention_heatmap(
+        source_tokens=src_tokens,
+        target_tokens=tgt_tokens,
+        attention=attention_matrix,
+        title="Bản đồ liên kết chú ý (Cross-Attention Alignment)",
+    )
 
 
 def translate(text: str, decoding_choice: str = "Beam Search (k=4)"):
@@ -105,14 +92,23 @@ def translate(text: str, decoding_choice: str = "Beam Search (k=4)"):
 
     # Trích xuất ma trận Cross-Attention từ tầng Decoder cuối cùng
     try:
-        tgt_in = generated_ids[:, :-1] if generated_ids.size(1) > 1 else generated_ids
+        # Cắt bỏ <pad> dư sau <eos> nếu beam search pad theo giả thuyết dài nhất
+        if EOS in out_ids:
+            clean_out_ids = out_ids[: out_ids.index(EOS) + 1]
+        else:
+            clean_out_ids = out_ids
+        clean_tensor = torch.tensor([clean_out_ids], dtype=torch.long, device=device)
+
+        # Bước i dùng tgt_in[:, :i+1] (bắt đầu bằng <bos>) để dự đoán tgt_out[:, i]
+        tgt_in = clean_tensor[:, :-1] if clean_tensor.size(1) > 1 else clean_tensor
+        tgt_out = clean_tensor[:, 1:] if clean_tensor.size(1) > 1 else clean_tensor
         cross_attns = model.get_cross_attention_weights(src=src_tensor, tgt_in=tgt_in, src_padding_mask=src_mask)
         # Lấy tầng decoder cuối cùng, trung bình cộng 4 head chú ý: [tgt_len, src_len]
         last_layer_attn = cross_attns[-1][0].mean(dim=0).cpu().numpy()
 
-        # Lấy nhãn token hiển thị từ từ điển vocabulary
+        # Nhãn trục X là token nguồn; trục Y là chuỗi token đích thực tế được dự đoán
         src_token_labels = [tokenizer.tokens[i] for i in src_ids]
-        tgt_token_labels = [tokenizer.tokens[i] for i in tgt_in[0].cpu().tolist()]
+        tgt_token_labels = [tokenizer.tokens[i] for i in tgt_out[0].cpu().tolist()]
 
         attn_fig = plot_attention_map(src_token_labels, tgt_token_labels, last_layer_attn)
     except Exception as e:

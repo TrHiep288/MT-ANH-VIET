@@ -12,13 +12,119 @@ from pathlib import Path
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
+from matplotlib.figure import Figure
 
 from src.data import ROOT, read_json
 from src.models import Transformer
-from src.tokenizer import SharedTokenizer
+from src.tokenizer import EOS, SharedTokenizer
+
+HEATMAP_FONT_STACK = ["DejaVu Sans", "Arial", "Segoe UI", "sans-serif"]
+_DEFAULT_XLABEL = "Từ nguồn tiếng Anh (Source BPE Tokens)"
+_DEFAULT_YLABEL = "Từ đích tiếng Việt được dự đoán (Predicted Target Tokens)"
+
+
+def _format_attention_value(value: float) -> str:
+    """Định dạng trọng số attention 2 chữ số thập phân (ví dụ .65, 1.00)."""
+    text = f"{value:.2f}"
+    if value < 0.995 and text.startswith("0."):
+        return text[1:]
+    return text
+
+
+def render_attention_heatmap(
+    source_tokens,
+    target_tokens,
+    attention,
+    *,
+    title: str = "Bản đồ liên kết chú ý (Cross-Attention Alignment)",
+    xlabel: str = _DEFAULT_XLABEL,
+    ylabel: str = _DEFAULT_YLABEL,
+    figsize=None,
+    cmap: str = "Blues",
+    show_colorbar: bool = True,
+    colorbar_label: str = "Trọng số attention",
+    annotate_threshold: float = 0.25,
+) -> Figure:
+    """Vẽ heatmap Cross-Attention của Transformer với lưới và nhãn số trực tiếp."""
+    matplotlib.rcParams["font.sans-serif"] = HEATMAP_FONT_STACK
+    matplotlib.rcParams["axes.unicode_minus"] = False
+
+    src_labels = list(source_tokens)
+    tgt_labels = list(target_tokens)
+    if hasattr(attention, "detach"):
+        attention = attention.detach().cpu().numpy()
+    matrix = np.asarray(attention, dtype=np.float32)
+
+    if figsize is None:
+        width = min(20.0, max(7.6, 0.55 * len(src_labels)))
+        height = min(16.0, max(5.4, 0.48 * len(tgt_labels)))
+        figsize = (width, height)
+
+    # Figure độc lập giúp Gradio và batch script không giữ state pyplot dư thừa.
+    fig = Figure(figsize=figsize)
+    ax = fig.subplots()
+    image = ax.imshow(
+        matrix,
+        aspect="auto",
+        interpolation="nearest",
+        cmap=cmap,
+        vmin=0.0,
+        vmax=1.0,
+    )
+
+    max_dim = max(len(src_labels), len(tgt_labels))
+    tick_fontsize = 9.5 if max_dim <= 16 else (8.5 if max_dim <= 28 else 7.5)
+    ann_fontsize = 8.5 if max_dim <= 16 else (7.5 if max_dim <= 28 else 6.5)
+
+    ax.set_xticks(np.arange(len(src_labels)))
+    ax.set_xticklabels(
+        src_labels,
+        rotation=45,
+        ha="right",
+        va="top",
+        rotation_mode="anchor",
+        fontsize=tick_fontsize,
+    )
+    ax.set_yticks(np.arange(len(tgt_labels)))
+    ax.set_yticklabels(tgt_labels, fontsize=tick_fontsize)
+
+    ax.set_xticks(np.arange(-0.5, len(src_labels), 1), minor=True)
+    ax.set_yticks(np.arange(-0.5, len(tgt_labels), 1), minor=True)
+    ax.grid(which="minor", color="lightgray", linestyle="-", linewidth=0.5)
+    ax.tick_params(which="minor", bottom=False, left=False, top=False, right=False)
+
+    rows, cols = matrix.shape
+    for r in range(rows):
+        for c in range(cols):
+            val = float(matrix[r, c])
+            if val >= annotate_threshold:
+                ax.text(
+                    c,
+                    r,
+                    _format_attention_value(val),
+                    ha="center",
+                    va="center",
+                    color="white" if val > 0.5 else "black",
+                    fontsize=ann_fontsize,
+                )
+
+    ax.set_xlabel(xlabel, fontsize=10.5, fontweight="bold", labelpad=8)
+    effective_ylabel = (
+        "Từ đích tiếng Việt được dự đoán\n(Predicted Target Tokens)"
+        if ylabel == _DEFAULT_YLABEL and len(tgt_labels) <= 10
+        else ylabel
+    )
+    ax.set_ylabel(effective_ylabel, fontsize=10.5, fontweight="bold", labelpad=8)
+    if title:
+        ax.set_title(str(title), fontsize=11.5, fontweight="bold", pad=14)
+    if show_colorbar:
+        fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04, label=colorbar_label)
+    fig.tight_layout()
+    return fig
 
 
 def plot_length_bleu(stats_path: Path, out_path: Path):
@@ -106,35 +212,34 @@ def plot_attention_sample(checkpoint_path: Path, config_path: Path, data_dir: Pa
 
     with torch.no_grad():
         generated_ids = model.generate_beam_search(src=src_tensor, src_padding_mask=src_mask, beam_size=4, max_len=100, alpha=0.6)
-        tgt_in = generated_ids[:, :-1] if generated_ids.size(1) > 1 else generated_ids
+        raw_out_ids = generated_ids[0].tolist()
+        if EOS in raw_out_ids:
+            raw_out_ids = raw_out_ids[: raw_out_ids.index(EOS) + 1]
+        clean_tensor = torch.tensor([raw_out_ids], dtype=torch.long, device=device)
+
+        # Bước i nhận tgt_in[i] (bắt đầu từ <bos>) để dự đoán tgt_out[i] (kết thúc ở <eos>)
+        tgt_in = clean_tensor[:, :-1] if clean_tensor.size(1) > 1 else clean_tensor
+        tgt_out = clean_tensor[:, 1:] if clean_tensor.size(1) > 1 else clean_tensor
         cross_attns = model.get_cross_attention_weights(src=src_tensor, tgt_in=tgt_in, src_padding_mask=src_mask)
 
-    vi_text = tokenizer.decode(generated_ids[0].tolist())
+    vi_text = tokenizer.decode(raw_out_ids)
     print(f"[Attention Sample{title_suffix} | Checkpoint Epoch {ckpt_epoch}]")
     print(f"  EN: {sample_en}")
     print(f"  VI: {vi_text}")
 
     attn_matrix = cross_attns[-1][0].mean(dim=0).numpy()
     src_labels = [tokenizer.tokens[i] for i in src_ids]
-    tgt_labels = [tokenizer.tokens[i] for i in tgt_in[0].tolist()]
+    tgt_labels = [tokenizer.tokens[i] for i in tgt_out[0].tolist()]
 
-    plt.rcParams["font.sans-serif"] = ["Segoe UI", "Arial", "DejaVu Sans", "sans-serif"]
-    plt.rcParams["axes.unicode_minus"] = False
-
-    fig, ax = plt.subplots(figsize=(max(6.5, len(src_labels) * 0.42), max(5.2, len(tgt_labels) * 0.34)))
-    cax = ax.matshow(attn_matrix, cmap="Blues")
-    fig.colorbar(cax, fraction=0.046, pad=0.04)
-
-    ax.set_xticks(range(len(src_labels)))
-    ax.set_yticks(range(len(tgt_labels)))
-    ax.set_xticklabels(src_labels, rotation=45, ha="left", fontsize=8)
-    ax.set_yticklabels(tgt_labels, fontsize=8)
-    ax.set_xlabel("Từ nguồn tiếng Anh (Source BPE Tokens)", fontsize=10, fontweight="bold", labelpad=8)
-    ax.set_ylabel("Từ đích tiếng Việt (Target BPE Tokens)", fontsize=10, fontweight="bold")
-    ax.set_title(f"Transformer Cross-Attention (Tầng 3, TB 4 Heads{title_suffix})", fontsize=11, fontweight="bold", pad=12)
-    plt.tight_layout()
-    plt.savefig(out_path, dpi=300)
-    plt.close()
+    fig = render_attention_heatmap(
+        source_tokens=src_labels,
+        target_tokens=tgt_labels,
+        attention=attn_matrix,
+        title=f"Transformer Cross-Attention (Tầng 3, TB 4 Heads{title_suffix})",
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
     print(f"-> Đã tạo {out_path}")
 
 
