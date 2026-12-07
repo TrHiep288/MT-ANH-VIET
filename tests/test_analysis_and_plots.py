@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -197,3 +198,43 @@ def test_error_analysis_supports_four_systems_and_length_plot(tmp_path, monkeypa
 
     plot_length_bleu(out_json, tmp_path / "length_4bar.png")
     assert (tmp_path / "length_4bar.png").stat().st_size > 0
+
+
+def test_run_stage3_preflight_and_bundle_helpers(tmp_path):
+    import zipfile
+    from scripts.run_stage3_eval import (
+        ROOT,
+        create_bundle_zip,
+        preflight_check,
+        resolve_device,
+        resolve_seq2seq_train_seconds,
+    )
+
+    assert resolve_device("cpu") == "cpu"
+    if not torch.cuda.is_available():
+        with pytest.raises(RuntimeError, match="CUDA"):
+            resolve_device("cuda")
+
+    fake_data = tmp_path / "data"
+    fake_data.mkdir()
+    with pytest.raises(FileNotFoundError, match="manifest.json"):
+        preflight_check(fake_data, tmp_path / "best.pt", tmp_path / "tr.pt")
+
+    seq_rep = tmp_path / "seq_rep"
+    seq_rep.mkdir()
+    write_json(seq_rep / "run.json", {"train_seconds_total": 12345.6})
+    assert resolve_seq2seq_train_seconds(seq_rep, tmp_path / "missing") == pytest.approx(12345.6)
+
+    # Kiểm tra đóng gói zip bỏ qua file .pt nếu có mặt cùng thư mục báo cáo
+    fake_bundle = tmp_path / "bundle.zip"
+    (seq_rep / "should_ignore.pt").write_bytes(b"weights")
+    (seq_rep / "test_score.json").write_text('{"bleu": 21.28}', encoding="utf-8")
+    # Chỉ nén thư mục con giả lập tương đối với ROOT nếu nằm dưới ROOT; dùng reports thật ở ROOT khi kiểm tra tích hợp
+    tr_rep = ROOT / "reports/transformer_seed42"
+    res_dir = ROOT / "results"
+    if tr_rep.is_dir() and res_dir.is_dir():
+        create_bundle_zip(fake_bundle, ROOT / "reports/seq2seq_b16_seed42", tr_rep, res_dir)
+        with zipfile.ZipFile(fake_bundle) as zf:
+            names = zf.namelist()
+            assert any(name.endswith("test_score.json") for name in names)
+            assert not any(name.endswith(".pt") for name in names)
