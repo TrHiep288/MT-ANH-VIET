@@ -116,7 +116,7 @@ python scripts/plot_week5_figures.py --verify-predictions
 2. Tải **2 tệp checkpoint Seed 42** từ liên kết ngoài (Google Drive / GitHub Release) và đặt đúng vào hai đường dẫn sau:
    - `runs/seq2seq_b16_seed42/best.pt` — Seq2seq BiLSTM + Bahdanau (`41,2 MB`, epoch 14)
    - `checkpoints/transformer-42.pt` — Transformer thu gọn (`122,3 MB`, epoch 12)
-   - **Link tải checkpoint ngoài:** *(Đính kèm link Google Drive / GitHub Release tại đây trước khi nộp cuối kỳ)*
+   - **Link tải checkpoint ngoài (Google Drive):** [Thư mục Checkpoint Seed 42](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9?usp=drive_link)
 3. Chạy kiểm tra và khởi động giao diện demo:
 
 ```bash
@@ -134,4 +134,4 @@ Các bản ghi đánh giá và predictions nhẹ trong `reports/seq2seq_b16_seed
 - `docs/`: tài liệu bàn giao kỹ thuật (`data-and-evaluation.md`, `transformer-handover.md`).
 - `reports/`: thống kê dữ liệu/BPE, bản ghi khóa test Seed 42 (`seq2seq_b16_seed42/`, `transformer_seed42/`), phân tích lỗi, biểu đồ và báo cáo ACL.
 - `results/`: bảng tổng hợp (`summary.md`, `runs.csv`), các tệp dự đoán Seed 42 và log TensorBoard.
-- `tests/`: kiểm thử đơn vị bằng fixture nhỏ (`132` test cases; CI chạy CPU không cần tải corpus).
+- `tests/`: kiểm thử đơn vị bằng fixture nhỏ (`133` test cases; CI chạy CPU không cần tải corpus).

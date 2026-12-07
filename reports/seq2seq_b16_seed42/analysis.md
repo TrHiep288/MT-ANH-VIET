@@ -5,15 +5,15 @@
 - Dữ liệu: IWSLT'15 Anh–Việt, 132.137 cặp train, 1.553 câu dev, 1.268 câu test.
 - Mô hình: Seq2seq LSTM hai tầng với Bahdanau attention; 10.805.672 tham số.
 - Huấn luyện: toàn bộ train, batch 16, AMP trên Tesla T4, seed 42. Dừng sớm ở epoch 18 sau bốn epoch không tăng dev BLEU.
-- Checkpoint chọn trên dev: epoch 14, dev BLEU **19,3612**. Greedy decoding, tối đa 150 token.
-- Đánh giá cuối trên test: corpus SacreBLEU **21,2838**, phân biệt hoa/thường, tokenizer 13a, exp smoothing. File selection từ dev đã được khóa trước khi chấm test.
-- Thời gian train ghi nhận: 20.095,3 giây (khoảng 5 giờ 35 phút). Test được giải mã trên CPU; thời gian giải mã CPU chưa được ghi nên chưa có số tốc độ test.
+- Checkpoint chọn trên dev: epoch 14; dev BLEU **19,3612** (Greedy, tối đa 150 token) và **20,9221** (Beam Search `k=4, α=0,6`, tối đa 149 token).
+- Đánh giá cuối trên test (Tesla T4, `batch_size=32`, `FP32`, bật CUDA warm-up): corpus SacreBLEU **21,2894** (Greedy, `273,61` câu/giây) và **22,9964** (Beam4, `179,75` câu/giây), phân biệt hoa/thường, tokenizer 13a, exp smoothing. Các file selection từ dev đều đã được khóa trước khi chấm test.
+- Thời gian train ghi nhận: 20.095,3 giây (khoảng 5 giờ 35 phút) trên Tesla T4.
 
 Chỉ có **một seed**, vì vậy chưa thể ước lượng độ lệch chuẩn giữa các lần train. Dev và test là hai tập khác nhau; test BLEU cao hơn dev BLEU không có nghĩa mô hình đã tiếp tục học sau epoch 14.
 
 ## Chất lượng theo độ dài câu nguồn
 
-Độ dài ở đây là số từ tách bằng khoảng trắng trong file test đã xử lý, trước khi áp BPE. BLEU từng nhóm được tính lại theo cùng cấu hình SacreBLEU trên **toàn bộ câu của nhóm**, không lấy trung bình BLEU từng câu.
+Độ dài ở đây là số từ tách bằng khoảng trắng trong file test đã xử lý, trước khi áp BPE. BLEU từng nhóm dưới đây tính trên bản dịch Greedy theo cùng cấu hình SacreBLEU trên **toàn bộ câu của nhóm**, không lấy trung bình BLEU từng câu (đối chiếu đầy đủ cả Greedy và Beam4 cùng Transformer xem tại [../error_analysis.md](../error_analysis.md)).
 
 | Độ dài nguồn | Số câu | Corpus BLEU |
 |---|---:|---:|
