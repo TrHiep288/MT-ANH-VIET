@@ -22,7 +22,7 @@ import math
 import os
 import random
 import time
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Optional, Tuple
 
 import numpy as np
 import torch
@@ -83,8 +83,13 @@ def generate_translations(
     decoding: str = "greedy",
     beam_size: int = 4,
     alpha: float = 0.6,
+    use_amp: Optional[bool] = None,
 ) -> Tuple[List[str], float]:
-    """Sinh bản dịch bằng Greedy decoding hoặc Beam search decoding và đo tổng thời gian giải mã."""
+    """Sinh bản dịch bằng Greedy decoding hoặc Beam search decoding và đo tổng thời gian giải mã.
+
+    use_amp=None giữ hành vi cũ (bật autocast FP16 khi chạy CUDA); truyền False để giải mã
+    FP32, giúp đo tốc độ cùng chế độ precision với Seq2seq.
+    """
     model.eval()
     translations: List[Tuple[int, str]] = []
 
@@ -98,8 +103,8 @@ def generate_translations(
             src_mask = batch["src_padding_mask"].to(device)
             batch_ids = batch["ids"].tolist()
 
-            use_amp = (device.type == "cuda")
-            ctx = torch.amp.autocast("cuda") if use_amp else torch.no_grad()
+            amp_enabled = (device.type == "cuda") if use_amp is None else (use_amp and device.type == "cuda")
+            ctx = torch.amp.autocast("cuda") if amp_enabled else torch.no_grad()
             with ctx:
                 if decoding in ("beam", "beam4", "beam_search"):
                     generated_ids = model.generate_beam_search(

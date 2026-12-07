@@ -57,3 +57,179 @@ def test_transformer_greedy_and_beam_search():
     assert beam_out.dim() == 2
     assert beam_out.size(0) == 2
     assert beam_out[:, 0].tolist() == [BOS, BOS]
+
+
+# ---------------------------------------------------------------------------
+# Kiểm thử bổ sung Phase 2: mask, chặn token đặc biệt, cross-attention, scheduler
+# ---------------------------------------------------------------------------
+
+def _tiny_model(vocab_size: int = 40, nhead: int = 2, seed: int = 0) -> Transformer:
+    torch.manual_seed(seed)
+    model = Transformer(
+        vocab_size=vocab_size,
+        d_model=32,
+        nhead=nhead,
+        num_encoder_layers=1,
+        num_decoder_layers=1,
+        d_ff=64,
+        dropout=0.0,
+    )
+    model.eval()
+    return model
+
+
+def _strip(seq):
+    """Bỏ BOS đầu, cắt tại EOS, bỏ PAD để so sánh bản dịch."""
+    out = []
+    for tok in seq[1:]:
+        if tok == EOS:
+            break
+        if tok != PAD:
+            out.append(tok)
+    return out
+
+
+def test_causal_mask_blocks_future_tokens():
+    model = _tiny_model()
+    src = torch.randint(4, 40, (2, 6))
+    tgt = torch.randint(4, 40, (2, 7))
+    tgt[:, 0] = BOS
+    causal = torch.ones(7, 7, dtype=torch.bool).triu(1)
+
+    base = model(src, tgt, tgt_causal_mask=causal)
+    changed = tgt.clone()
+    changed[:, 4:] = (changed[:, 4:] + 7) % 36 + 4  # chỉ đổi các token từ vị trí 4 trở đi
+    after = model(src, changed, tgt_causal_mask=causal)
+
+    assert torch.allclose(base[:, :4], after[:, :4], atol=1e-5)
+    assert not torch.allclose(base[:, 4:], after[:, 4:], atol=1e-5)
+
+
+def test_source_padding_mask_ignores_pad_positions():
+    model = _tiny_model()
+    src = torch.tensor([[5, 6, 7, EOS]])
+    src_padded = torch.tensor([[5, 6, 7, EOS, PAD, PAD, PAD]])
+    mask = torch.zeros(1, 4, dtype=torch.bool)
+    mask_padded = torch.tensor([[False, False, False, False, True, True, True]])
+    tgt = torch.tensor([[BOS, 9, 10, 11]])
+    causal = torch.ones(4, 4, dtype=torch.bool).triu(1)
+
+    plain = model(src, tgt, src_padding_mask=mask, tgt_causal_mask=causal)
+    padded = model(src_padded, tgt, src_padding_mask=mask_padded, tgt_causal_mask=causal)
+    assert torch.allclose(plain, padded, atol=1e-5)
+
+
+def test_target_padding_mask_ignores_pad_positions():
+    model = _tiny_model()
+    src = torch.tensor([[5, 6, 7, EOS]])
+    tgt = torch.tensor([[BOS, 9, 10]])
+    tgt_padded = torch.tensor([[BOS, 9, 10, PAD, PAD]])
+    pad_mask = torch.tensor([[False, False, False, True, True]])
+
+    plain = model(src, tgt, tgt_causal_mask=torch.ones(3, 3, dtype=torch.bool).triu(1))
+    padded = model(
+        src,
+        tgt_padded,
+        tgt_padding_mask=pad_mask,
+        tgt_causal_mask=torch.ones(5, 5, dtype=torch.bool).triu(1),
+    )
+    assert torch.allclose(plain, padded[:, :3], atol=1e-5)
+
+
+@pytest.mark.parametrize("decoding", ["greedy", "beam"])
+def test_batch_decoding_matches_single_sentence_decoding(decoding):
+    """Bắt lỗi causal mask 2D bị nhận nhầm là padding mask khi batch_size == tgt_len."""
+    model = _tiny_model()
+    with torch.no_grad():
+        model.generator.bias[EOS] = -100.0  # ép giải mã chạy đủ dài để đi qua bước tgt_len == batch_size
+
+    src = torch.tensor([
+        [5, 6, 7, 8, EOS],
+        [9, 10, 11, EOS, PAD],
+        [12, 13, EOS, PAD, PAD],
+    ])
+    mask = src.eq(PAD)
+
+    def run(s, m):
+        if decoding == "greedy":
+            return model.generate_greedy(s, src_padding_mask=m, max_len=6)
+        return model.generate_beam_search(s, src_padding_mask=m, beam_size=2, max_len=8)
+
+    batch_out = run(src, mask).tolist()
+    for i in range(src.size(0)):
+        length = int((~mask[i]).sum())
+        single = run(src[i:i + 1, :length], mask[i:i + 1, :length]).tolist()[0]
+        assert _strip(batch_out[i]) == _strip(single), f"câu {i} lệch khi giải mã theo batch"
+
+
+@pytest.mark.parametrize("decoding", ["greedy", "beam"])
+def test_decoding_never_emits_pad_or_bos(decoding):
+    model = _tiny_model()
+    with torch.no_grad():
+        model.generator.bias[PAD] = 100.0
+        model.generator.bias[BOS] = 100.0
+
+    src = torch.tensor([[5, 6, 7, EOS], [8, 9, EOS, PAD]])
+    mask = src.eq(PAD)
+    if decoding == "greedy":
+        out = model.generate_greedy(src, src_padding_mask=mask, max_len=10)
+    else:
+        out = model.generate_beam_search(src, src_padding_mask=mask, beam_size=3, max_len=10)
+
+    for seq in out.tolist():
+        assert seq[0] == BOS
+        body = seq[1:]
+        end = body.index(EOS) if EOS in body else len(body)
+        assert PAD not in body[:end], "PAD xuất hiện trước EOS"
+        assert BOS not in body, "BOS xuất hiện sau vị trí đầu"
+        assert all(tok == PAD for tok in body[end + 1:]), "sau EOS chỉ được là PAD"
+
+
+def test_greedy_stops_with_pad_after_eos():
+    model = _tiny_model()
+    with torch.no_grad():
+        model.generator.bias[EOS] = 100.0  # ép sinh EOS ngay bước đầu
+
+    src = torch.tensor([[5, 6, EOS], [7, EOS, PAD]])
+    out = model.generate_greedy(src, src_padding_mask=src.eq(PAD), max_len=5)
+    assert out.tolist() == [[BOS, EOS], [BOS, EOS]]
+
+
+def test_beam_size_one_equals_greedy():
+    model = _tiny_model()
+    src = torch.tensor([[5, 6, 7, EOS], [8, 9, EOS, PAD]])
+    mask = src.eq(PAD)
+    greedy = model.generate_greedy(src, src_padding_mask=mask, max_len=8)
+    beam1 = model.generate_beam_search(src, src_padding_mask=mask, beam_size=1, max_len=8)
+    assert torch.equal(greedy, beam1)
+
+
+def test_cross_attention_weights_shape_normalized_and_ignore_pad():
+    model = _tiny_model(nhead=2)
+    src = torch.tensor([[5, 6, 7, EOS], [8, 9, EOS, PAD]])
+    mask = src.eq(PAD)
+    tgt_in = torch.tensor([[BOS, 10, 11], [BOS, 12, 13]])
+
+    weights = model.get_cross_attention_weights(src, tgt_in, src_padding_mask=mask)
+    assert len(weights) == 1  # một tầng decoder
+    layer = weights[-1]
+    assert layer.shape == (2, 2, 3, 4)  # [batch, nhead, tgt_len, src_len]
+    assert torch.allclose(layer.sum(dim=-1), torch.ones(2, 2, 3), atol=1e-5)
+    assert float(layer[1, :, :, 3].abs().max()) < 1e-6  # vị trí PAD của câu 2 không nhận chú ý
+
+
+def test_warmup_scheduler_peaks_at_warmup_steps():
+    from src.train import WarmupLRScheduler
+
+    param = torch.nn.Parameter(torch.zeros(1))
+    optimizer = torch.optim.SGD([param], lr=1.0)
+    scheduler = WarmupLRScheduler(optimizer, d_model=256, warmup_steps=100, peak_lr=5e-4)
+
+    assert scheduler.rate(100) == pytest.approx(5e-4, rel=1e-9)
+    assert scheduler.rate(1) < scheduler.rate(50) < scheduler.rate(100)
+    assert scheduler.rate(100) > scheduler.rate(400) > scheduler.rate(1600)
+    assert scheduler.rate(400) == pytest.approx(5e-4 * 0.5, rel=1e-9)  # suy giảm 1/sqrt(step)
+
+    rate = scheduler.step()
+    assert optimizer.param_groups[0]["lr"] == pytest.approx(rate)
+    assert scheduler.step_num == 1

@@ -96,13 +96,21 @@ class Transformer(nn.Module):
         tgt_padding_mask: Optional[torch.Tensor] = None,
         tgt_causal_mask: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, List[torch.Tensor]]:
-        """Giải mã chuỗi đích với thông tin ngữ cảnh từ Encoder."""
-        # Kết hợp Padding Mask và Causal Mask cho Decoder nếu cần
-        combined_mask = tgt_causal_mask
-        if tgt_padding_mask is not None and tgt_causal_mask is not None:
-            combined_mask = tgt_causal_mask.unsqueeze(0) | tgt_padding_mask.unsqueeze(1)
-        elif tgt_padding_mask is not None:
-            combined_mask = tgt_padding_mask
+        """Giải mã chuỗi đích với thông tin ngữ cảnh từ Encoder.
+
+        Mặt nạ self-attention của Decoder luôn được chuẩn hóa về dạng 3D
+        [batch_size, tgt_len, tgt_len]. Nếu truyền causal mask 2D [L, L] thẳng
+        vào MultiHeadAttention, khi batch_size == L nó sẽ bị nhận nhầm thành
+        padding mask [batch_size, k_len] và che sai vị trí.
+        """
+        bsz, tgt_len = tgt_in.shape
+        combined_mask: Optional[torch.Tensor] = None
+        if tgt_causal_mask is not None:
+            causal = tgt_causal_mask.unsqueeze(0) if tgt_causal_mask.dim() == 2 else tgt_causal_mask
+            combined_mask = causal.expand(bsz, tgt_len, tgt_len)
+        if tgt_padding_mask is not None:
+            padding = tgt_padding_mask.unsqueeze(1).expand(bsz, tgt_len, tgt_len)
+            combined_mask = padding if combined_mask is None else (combined_mask | padding)
 
         return self.decoder(
             tgt=tgt_in,
@@ -150,6 +158,8 @@ class Transformer(nn.Module):
         """Giải mã tham lam tự hồi quy (Autoregressive Greedy Decoding).
 
         Tại mỗi bước thời gian t, chọn token có xác suất cao nhất: y_t = argmax P(y | y_{<t}, X).
+        `max_len` là số token sinh tối đa (không tính BOS), giống `max_new_tokens=150`
+        của Seq2seq greedy. PAD và BOS bị cấm khi câu chưa kết thúc; sau EOS chỉ điền PAD.
         """
         self.eval()
         bsz = src.size(0)
@@ -171,7 +181,8 @@ class Transformer(nn.Module):
                 tgt_causal_mask=tgt_causal_mask,
             )
 
-            logits = self.generator(dec_out[:, -1:, :])
+            logits = self.generator(dec_out[:, -1:, :]).float()
+            logits = self._block_special_tokens(logits, bos_id)
             next_tokens = logits.argmax(dim=-1)
 
             next_tokens = next_tokens.masked_fill(finished.unsqueeze(1), PAD)
@@ -199,6 +210,11 @@ class Transformer(nn.Module):
         Công thức chuẩn hóa độ dài:
             LP(Y) = ((5 + |Y|) / 6) ^ alpha
             Score(Y, X) = log P(Y|X) / LP(Y)
+
+        Chuỗi trả về dài tối đa `max_len` token kể cả BOS, tức sinh tối đa
+        `max_len - 1` token (giống `max_new_tokens=149` của Seq2seq beam4).
+        Beam chưa kết thúc bị cấm sinh PAD/BOS; chỉ beam đã gặp EOS mới được nối PAD.
+        log_softmax luôn tính bằng float32 kể cả khi chạy dưới autocast.
         """
         if beam_size <= 1:
             return self.generate_greedy(src, src_padding_mask=src_padding_mask, max_len=max_len, bos_id=bos_id, eos_id=eos_id)
@@ -221,7 +237,7 @@ class Transformer(nn.Module):
             tgt_causal_mask=tgt_causal_mask,
         )
         logits = self.generator(dec_out[:, -1, :])
-        log_probs = torch.log_softmax(logits, dim=-1)
+        log_probs = self._block_special_tokens(torch.log_softmax(logits.float(), dim=-1), bos_id)
 
         topk_scores, topk_tokens = log_probs.topk(beam_size, dim=-1)
 
@@ -251,10 +267,10 @@ class Transformer(nn.Module):
                 tgt_causal_mask=tgt_causal_mask,
             )
             logits = self.generator(dec_out[:, -1, :])
-            next_log_probs = torch.log_softmax(logits, dim=-1)
+            next_log_probs = self._block_special_tokens(torch.log_softmax(logits.float(), dim=-1), bos_id)
 
             if is_finished.any():
-                pad_probs = torch.full_like(next_log_probs, -1e9)
+                pad_probs = torch.full_like(next_log_probs, float("-inf"))
                 pad_probs[:, PAD] = 0.0
                 next_log_probs = torch.where(is_finished.unsqueeze(1), pad_probs, next_log_probs)
 
@@ -274,7 +290,7 @@ class Transformer(nn.Module):
             sequences = torch.cat([sequences, next_tokens_flat], dim=1)
 
             beam_scores = topk_scores.view(bsz * beam_size)
-            is_finished = is_finished[flat_beam_indices] | (next_tokens_flat.squeeze(1) == eos_id) | (next_tokens_flat.squeeze(1) == PAD)
+            is_finished = is_finished[flat_beam_indices] | (next_tokens_flat.squeeze(1) == eos_id)
 
         sequences = sequences.view(bsz, beam_size, -1)
         beam_scores = beam_scores.view(bsz, beam_size)
@@ -288,6 +304,14 @@ class Transformer(nn.Module):
         best_sequences = sequences[torch.arange(bsz, device=device), best_beam_indices]
 
         return best_sequences
+
+    @staticmethod
+    def _block_special_tokens(scores: torch.Tensor, bos_id: int = BOS) -> torch.Tensor:
+        """Cấm PAD và BOS ở trục từ vựng cuối cùng (gán -inf) để không bao giờ được chọn khi đang sinh."""
+        scores = scores.clone()
+        scores[..., PAD] = float("-inf")
+        scores[..., bos_id] = float("-inf")
+        return scores
 
     @torch.no_grad()
     def get_cross_attention_weights(

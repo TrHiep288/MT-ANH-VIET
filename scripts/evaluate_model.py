@@ -37,6 +37,7 @@ def main():
     parser.add_argument("--length-penalty", type=float, default=0.6)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--no-amp", action="store_true", help="Tắt autocast FP16 khi giải mã trên CUDA (đo tốc độ FP32)")
     args = parser.parse_args()
 
     device = torch.device(args.device)
@@ -47,7 +48,7 @@ def main():
     print(f"Checkpoint: {args.checkpoint}")
     print(f"Config: {args.config} (SHA256: {sha256(args.config)[:10]}...)")
     print(f"Seed: {args.seed}")
-    print(f"Thiết bị: {device_name} ({device})")
+    print(f"Thiết bị: {device_name} ({device}) | AMP giải mã: {'tắt' if args.no_amp or device.type != 'cuda' else 'bật'}")
 
     # Nạp dữ liệu
     dev_dataset = TranslationDataset(args.data_dir, "dev")
@@ -105,6 +106,7 @@ def main():
         decoding=args.decoding,
         beam_size=args.beam_size,
         alpha=args.length_penalty,
+        use_amp=not args.no_amp,
     )
     write_lines(dev_hyp_path, dev_hyps)
     print(f"Dev: {len(dev_hyps)} câu hoàn thành trong {dev_decode_seconds:.2f}s ({len(dev_hyps) / dev_decode_seconds:.1f} câu/giây)")
@@ -150,6 +152,7 @@ def main():
         decoding=args.decoding,
         beam_size=args.beam_size,
         alpha=args.length_penalty,
+        use_amp=not args.no_amp,
     )
     write_lines(test_hyp_path, test_hyps)
     print(f"Test: {len(test_hyps)} câu hoàn thành trong {test_decode_seconds:.2f}s ({len(test_hyps) / test_decode_seconds:.1f} câu/giây)")
