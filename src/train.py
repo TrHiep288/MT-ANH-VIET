@@ -1,0 +1,582 @@
+"""Quy trình huấn luyện và đánh giá mô hình Transformer cho bài toán Dịch máy Anh - Việt.
+
+Thiết kế và triển khai cho MT-ANH-VIET (Học sâu - Đề tài 8).
+Tương thích hoàn toàn với:
+- TranslationDataset và collate_batch từ src.dataset
+- SharedTokenizer từ src.tokenizer
+- Giao thức chấm điểm SacreBLEU và khóa tập test từ src.evaluate
+"""
+
+import os
+import sys
+from pathlib import Path
+
+# Add project root to sys.path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
+os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+
+import argparse
+import json
+import math
+import os
+import random
+import time
+from typing import List, Dict, Any, Tuple
+
+import numpy as np
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader
+from torch.utils.tensorboard import SummaryWriter
+
+from src.data import ROOT, read_json, read_lines, write_lines, sha256
+from src.dataset import TranslationDataset, collate_batch
+from src.models import Transformer
+from src.tokenizer import PAD, BOS, EOS
+
+
+def set_seed(seed: int):
+    """Cố định seed ngẫu nhiên để đảm bảo tính tái lập kết quả thực nghiệm."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+
+
+class WarmupLRScheduler:
+    """Lịch trình điều chỉnh tốc độ học Noam (Linear warmup + Inverse-sqrt decay)."""
+
+    def __init__(self, optimizer: torch.optim.Optimizer, d_model: int, warmup_steps: int = 4000, peak_lr: float = 0.0005):
+        self.optimizer = optimizer
+        self.d_model = d_model
+        self.warmup_steps = max(1, warmup_steps)
+        self.peak_lr = peak_lr
+        # Hệ số co giãn để tại step == warmup_steps thì lr đạt đúng peak_lr
+        base_peak = self.d_model ** (-0.5) * (self.warmup_steps ** (-0.5))
+        self.factor = peak_lr / base_peak
+        self.step_num = 0
+
+    def step(self):
+        self.step_num += 1
+        rate = self.rate()
+        for p in self.optimizer.param_groups:
+            p["lr"] = rate
+        return rate
+
+    def rate(self, step: int = None) -> float:
+        if step is None:
+            step = self.step_num
+        step = max(1, step)
+        return self.factor * (self.d_model ** (-0.5) * min(step ** (-0.5), step * (self.warmup_steps ** (-1.5))))
+
+
+def generate_translations(
+    model: Transformer,
+    dataloader: DataLoader,
+    tokenizer,
+    device: torch.device,
+    max_len: int = 150,
+    decoding: str = "greedy",
+    beam_size: int = 4,
+    alpha: float = 0.6,
+) -> Tuple[List[str], float]:
+    """Sinh bản dịch bằng Greedy decoding hoặc Beam search decoding và đo tổng thời gian giải mã."""
+    model.eval()
+    translations: List[Tuple[int, str]] = []
+
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+    start_time = time.perf_counter()
+
+    with torch.no_grad():
+        for batch in dataloader:
+            src = batch["src"].to(device)
+            src_mask = batch["src_padding_mask"].to(device)
+            batch_ids = batch["ids"].tolist()
+
+            use_amp = (device.type == "cuda")
+            ctx = torch.amp.autocast("cuda") if use_amp else torch.no_grad()
+            with ctx:
+                if decoding in ("beam", "beam4", "beam_search"):
+                    generated_ids = model.generate_beam_search(
+                        src=src,
+                        src_padding_mask=src_mask,
+                        beam_size=beam_size,
+                        max_len=max_len,
+                        alpha=alpha,
+                        bos_id=BOS,
+                        eos_id=EOS,
+                    )
+                else:
+                    generated_ids = model.generate_greedy(
+                        src=src,
+                        src_padding_mask=src_mask,
+                        max_len=max_len,
+                        bos_id=BOS,
+                        eos_id=EOS,
+                    )
+
+            for item_id, token_ids in zip(batch_ids, generated_ids.cpu().tolist()):
+                text = tokenizer.decode(token_ids)
+                translations.append((item_id, text))
+
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+    elapsed_time = time.perf_counter() - start_time
+
+    # Sắp xếp đúng theo thứ tự dòng ID gốc để khớp với tệp tham chiếu reference
+    translations.sort(key=lambda x: x[0])
+    hypotheses = [text for _, text in translations]
+    return hypotheses, elapsed_time
+
+
+def compute_loss(
+    model: Transformer,
+    batch: Dict[str, torch.Tensor],
+    criterion: nn.Module,
+    device: torch.device,
+    vocab_size: int,
+) -> torch.Tensor:
+    src = batch["src"].to(device)
+    tgt_in = batch["tgt_in"].to(device)
+    tgt_out = batch["tgt_out"].to(device)
+    src_mask = batch["src_padding_mask"].to(device)
+    tgt_pad_mask = batch["tgt_padding_mask"].to(device)
+    tgt_causal_mask = batch["tgt_causal_mask"].to(device)
+
+    logits = model(
+        src=src,
+        tgt_in=tgt_in,
+        src_padding_mask=src_mask,
+        tgt_padding_mask=tgt_pad_mask,
+        tgt_causal_mask=tgt_causal_mask,
+    )
+
+    loss = criterion(logits.reshape(-1, vocab_size), tgt_out.reshape(-1))
+    return loss
+
+
+def train_epoch(
+    model: Transformer,
+    dataloader: DataLoader,
+    optimizer: torch.optim.Optimizer,
+    scheduler: WarmupLRScheduler,
+    criterion: nn.Module,
+    device: torch.device,
+    vocab_size: int,
+    clip_grad_norm: float = 1.0,
+    scaler: torch.amp.GradScaler = None,
+    accum_steps: int = 1,
+    max_steps: int = None,
+) -> Tuple[float, int]:
+    model.train()
+    total_loss = 0.0
+    total_tokens = 0
+    step_count = 0
+    optimizer.zero_grad(set_to_none=True)
+
+    for step, batch in enumerate(dataloader, 1):
+        if scaler is not None:
+            with torch.amp.autocast("cuda"):
+                loss = compute_loss(model, batch, criterion, device, vocab_size)
+                loss_scaled = loss / accum_steps
+            scaler.scale(loss_scaled).backward()
+            if step % accum_steps == 0 or step == len(dataloader):
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), clip_grad_norm)
+                scaler.step(optimizer)
+                scaler.update()
+                optimizer.zero_grad(set_to_none=True)
+                scheduler.step()
+        else:
+            loss = compute_loss(model, batch, criterion, device, vocab_size)
+            loss_scaled = loss / accum_steps
+            loss_scaled.backward()
+            if step % accum_steps == 0 or step == len(dataloader):
+                torch.nn.utils.clip_grad_norm_(model.parameters(), clip_grad_norm)
+                optimizer.step()
+                optimizer.zero_grad(set_to_none=True)
+                scheduler.step()
+
+        # Count tokens for loss tracking
+        non_pad_tokens = (batch["tgt_out"] != PAD).sum().item()
+        total_loss += loss.item() * non_pad_tokens
+        total_tokens += non_pad_tokens
+        step_count += 1
+
+        if step % 200 == 0 or (max_steps and step >= max_steps):
+            running_loss = total_loss / max(1, total_tokens)
+            print(f"  [{step}/{len(dataloader)}] ({step/len(dataloader)*100:.1f}%) | Running Loss: {running_loss:.4f} | LR: {scheduler.rate():.6f}", flush=True)
+
+        if max_steps and step_count >= max_steps:
+            break
+
+    avg_loss = total_loss / max(1, total_tokens)
+    return avg_loss, step_count
+
+
+@torch.no_grad()
+def evaluate_dev_loss(
+    model: Transformer,
+    dataloader: DataLoader,
+    criterion: nn.Module,
+    device: torch.device,
+    vocab_size: int,
+    use_amp: bool = False,
+) -> float:
+    model.eval()
+    total_loss = 0.0
+    total_tokens = 0
+
+    for batch in dataloader:
+        if use_amp and device.type == "cuda":
+            with torch.amp.autocast("cuda"):
+                loss = compute_loss(model, batch, criterion, device, vocab_size)
+        else:
+            loss = compute_loss(model, batch, criterion, device, vocab_size)
+        non_pad_tokens = (batch["tgt_out"] != PAD).sum().item()
+        total_loss += loss.item() * non_pad_tokens
+        total_tokens += non_pad_tokens
+
+    return total_loss / max(1, total_tokens)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train Transformer for English-Vietnamese NMT")
+    parser.add_argument("--config", type=Path, default=ROOT / "configs/transformer.json", help="Path to config JSON")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed")
+    parser.add_argument("--data-dir", type=Path, default=ROOT / "data", help="Data directory")
+    parser.add_argument("--epochs", type=int, default=None, help="Override max epochs")
+    parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
+    parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--max-steps-per-epoch", type=int, default=None, help="Limit steps for testing")
+    parser.add_argument("--checkpoint-dir", type=Path, default=ROOT / "checkpoints")
+    parser.add_argument("--results-dir", type=Path, default=ROOT / "results")
+    parser.add_argument("--tensorboard-dir", type=Path, default=None, help="Directory for TensorBoard logs")
+    parser.add_argument("--decoding", type=str, default=None, choices=["greedy", "beam", "beam4"], help="Decoding strategy")
+    parser.add_argument("--beam-size", type=int, default=4, help="Beam size for beam search")
+    parser.add_argument("--length-penalty", type=float, default=0.6, help="Length penalty factor for beam search")
+    parser.add_argument("--run-name", type=str, default=None, help="Tên tiền tố lưu checkpoint/kết quả (mặc định lấy theo tên file config)")
+    parser.add_argument("--resume", action="store_true", help="Tiếp tục huấn luyện từ checkpoint hiện tại nếu có")
+    args = parser.parse_args()
+
+    # Load configuration
+    config = read_json(args.config)
+    seed = args.seed
+    set_seed(seed)
+
+    device = torch.device(args.device)
+    device_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
+    print(f"=== MT-ANH-VIET: Huấn luyện Transformer ===", flush=True)
+    print(f"Config: {args.config} (SHA256: {sha256(args.config)[:10]}...)", flush=True)
+    print(f"Seed: {seed}", flush=True)
+    print(f"Thiết bị: {device_name} ({device})", flush=True)
+
+    # Load Datasets
+    print("\n--- Đang nạp dữ liệu và Tokenizer ---", flush=True)
+    train_dataset = TranslationDataset(args.data_dir, "train")
+    dev_dataset = TranslationDataset(args.data_dir, "dev")
+    test_dataset = TranslationDataset(args.data_dir, "test")
+
+    tokenizer = train_dataset.tokenizer
+    vocab_size = len(tokenizer)
+    print(f"Kích thước từ vựng (Vocabulary): {vocab_size}", flush=True)
+    print(f"Số cặp câu ban đầu - Train: {len(train_dataset):,}, Dev: {len(dev_dataset):,}, Test: {len(test_dataset):,}", flush=True)
+
+    # Filter outlier sentence lengths on train only (preserving >=99.7% of data, avoiding CUDA OOM)
+    max_train_len = config.get("max_train_len", 128)
+    if max_train_len is not None:
+        initial_count = len(train_dataset.examples)
+        filtered = [(e, item_id) for e, item_id in zip(train_dataset.examples, train_dataset.ids)
+                    if len(e[0]) <= max_train_len and len(e[1]) <= max_train_len]
+        train_dataset.examples = [f[0] for f in filtered]
+        train_dataset.ids = [f[1] for f in filtered]
+        print(f"Lọc câu dài (max_train_len={max_train_len}): Giữ lại {len(train_dataset):,}/{initial_count:,} cặp câu ({len(train_dataset)/initial_count*100:.2f}%)", flush=True)
+
+    batch_size = args.batch_size or config.get("batch_size", 32)
+    accum_steps = config.get("gradient_accumulation_steps", 2)
+    print(f"Batch size: {batch_size} (Tích lũy gradient: {accum_steps} -> Batch hiệu dụng: {batch_size * accum_steps})", flush=True)
+
+    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, collate_fn=collate_batch)
+    eval_batch_size = batch_size
+    dev_loader = DataLoader(dev_dataset, batch_size=eval_batch_size, shuffle=False, collate_fn=collate_batch)
+    test_loader = DataLoader(test_dataset, batch_size=eval_batch_size, shuffle=False, collate_fn=collate_batch)
+
+    # Initialize Transformer model
+    model = Transformer(
+        vocab_size=vocab_size,
+        d_model=config.get("d_model", 256),
+        nhead=config.get("nhead", 4),
+        num_encoder_layers=config.get("num_encoder_layers", 3),
+        num_decoder_layers=config.get("num_decoder_layers", 3),
+        d_ff=config.get("dim_feedforward", 1024),
+        dropout=config.get("dropout", 0.1),
+        max_len=5000,
+        share_embeddings=config.get("share_embeddings", True),
+    ).to(device)
+
+    total_params = model.count_parameters()
+    print(f"Tổng số tham số mô hình: {total_params:,}", flush=True)
+
+    # Optimizer, Criterion, Scheduler
+    lr = config.get("lr", 0.0005)
+    warmup_steps = config.get("warmup_steps", 4000)
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr, betas=(0.9, 0.98), eps=1e-9)
+    scheduler = WarmupLRScheduler(optimizer, d_model=config.get("d_model", 256), warmup_steps=warmup_steps, peak_lr=lr)
+    criterion = nn.CrossEntropyLoss(ignore_index=PAD, label_smoothing=config.get("label_smoothing", 0.1))
+    scaler = torch.amp.GradScaler("cuda") if device.type == "cuda" else None
+
+    # Reference paths for dev scoring
+    from sacrebleu.metrics import BLEU
+    bleu_scorer = BLEU(tokenize="13a", lowercase=False, smooth_method="exp", effective_order=False)
+    dev_references = read_lines(args.data_dir / "references/dev.vi")
+
+    max_epochs = args.epochs or config.get("max_epochs", 30)
+    patience = config.get("patience", 4)
+    clip_grad_norm = config.get("clip_grad_norm", 1.0)
+    max_decode_len = config.get("max_len", 150)
+
+    best_dev_bleu = -1.0
+    best_epoch = 0
+    patience_counter = 0
+
+    args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    args.results_dir.mkdir(parents=True, exist_ok=True)
+    exp_prefix = args.run_name or args.config.stem
+    decoding_strategy = args.decoding or config.get("decoding", "greedy")
+    suffix = f"-{decoding_strategy}" if decoding_strategy != "greedy" else ""
+    best_checkpoint_path = args.checkpoint_dir / f"{exp_prefix}-{seed}.pt"
+    dev_hyp_path = args.results_dir / f"{exp_prefix}-{seed}{suffix}.dev.txt"
+    test_hyp_path = args.results_dir / f"{exp_prefix}-{seed}{suffix}.test.txt"
+
+    # TensorBoard SummaryWriter
+    tb_dir = args.tensorboard_dir or (args.results_dir / "tensorboard" / f"{exp_prefix}-{seed}")
+    writer = SummaryWriter(log_dir=str(tb_dir))
+    print(f"TensorBoard log directory: {tb_dir}", flush=True)
+
+    print("\n--- Bắt đầu vòng huấn luyện ---", flush=True)
+    start_train_time = time.time()
+    total_train_seconds = 0.0
+
+    start_epoch = 1
+    if args.resume and best_checkpoint_path.exists():
+        ckpt = torch.load(best_checkpoint_path, map_location=device)
+        model.load_state_dict(ckpt["model_state_dict"])
+        if "optimizer_state_dict" in ckpt:
+            try:
+                opt_state = ckpt["optimizer_state_dict"]
+                model_params = [p for group in optimizer.param_groups for p in group["params"]]
+                saved_states = opt_state.get("state", {})
+                shape_ok = all(
+                    saved_states[i]["exp_avg"].shape == p.shape
+                    for i, p in enumerate(model_params)
+                    if i in saved_states and "exp_avg" in saved_states[i]
+                )
+                if shape_ok:
+                    optimizer.load_state_dict(opt_state)
+                else:
+                    print("-> [RESUME] Thứ tự tham số optimizer thay đổi, khởi tạo lại trạng thái Adam.", flush=True)
+            except Exception:
+                pass
+        start_epoch = ckpt.get("epoch", 0) + 1
+        best_dev_bleu = ckpt.get("dev_bleu", -1.0)
+        best_epoch = ckpt.get("epoch", 0)
+        total_train_seconds = ckpt.get("total_train_seconds", 0.0)
+        scheduler.step_num = ckpt.get("scheduler_step_num", (best_epoch * len(train_loader)) // accum_steps)
+        print(f"-> [RESUME] Đã khôi phục checkpoint Epoch {best_epoch} (Dev BLEU: {best_dev_bleu:.2f}). Bắt đầu huấn luyện tiếp từ Epoch {start_epoch}!", flush=True)
+
+    for epoch in range(start_epoch, max_epochs + 1):
+        epoch_start = time.time()
+
+        train_loss, steps = train_epoch(
+            model=model,
+            dataloader=train_loader,
+            optimizer=optimizer,
+            scheduler=scheduler,
+            criterion=criterion,
+            device=device,
+            vocab_size=vocab_size,
+            clip_grad_norm=clip_grad_norm,
+            scaler=scaler,
+            accum_steps=accum_steps,
+            max_steps=args.max_steps_per_epoch,
+        )
+
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+
+        dev_loss = evaluate_dev_loss(model, dev_loader, criterion, device, vocab_size, use_amp=(scaler is not None))
+
+        # Generate predictions on dev for validation BLEU
+        dev_hyps, dev_decode_sec = generate_translations(
+            model=model,
+            dataloader=dev_loader,
+            tokenizer=tokenizer,
+            device=device,
+            max_len=max_decode_len,
+            decoding=decoding_strategy,
+            beam_size=args.beam_size,
+            alpha=args.length_penalty,
+        )
+        dev_bleu = bleu_scorer.corpus_score(dev_hyps, [dev_references]).score
+
+        epoch_duration = time.time() - epoch_start
+        total_train_seconds += epoch_duration
+
+        # Ghi nhận chỉ số vào TensorBoard
+        writer.add_scalar("Loss/Train", train_loss, epoch)
+        writer.add_scalar("Loss/Dev", dev_loss, epoch)
+        writer.add_scalar("Metric/Dev_BLEU", dev_bleu, epoch)
+        writer.add_scalar("Hyperparameters/Learning_Rate", scheduler.rate(), epoch)
+        writer.flush()
+
+        print(
+            f"Epoch {epoch:02d}/{max_epochs:02d} | "
+            f"Train Loss: {train_loss:.4f} | "
+            f"Dev Loss: {dev_loss:.4f} | "
+            f"Dev BLEU: {dev_bleu:.2f} | "
+            f"LR: {scheduler.rate():.6f} | "
+            f"Thời gian: {epoch_duration:.1f}s",
+            end="",
+            flush=True,
+        )
+
+        # Check for best dev BLEU
+        if dev_bleu > best_dev_bleu:
+            best_dev_bleu = dev_bleu
+            best_epoch = epoch
+            patience_counter = 0
+
+            # Save best checkpoint
+            torch.save(
+                {
+                    "epoch": epoch,
+                    "model_state_dict": model.state_dict(),
+                    "optimizer_state_dict": optimizer.state_dict(),
+                    "dev_bleu": dev_bleu,
+                    "scheduler_step_num": scheduler.step_num,
+                    "total_train_seconds": total_train_seconds,
+                    "config": config,
+                    "seed": seed,
+                },
+                best_checkpoint_path,
+            )
+
+            # Save current dev hypotheses
+            write_lines(dev_hyp_path, dev_hyps)
+            print(" -> [Đã lưu checkpoint tốt nhất]", flush=True)
+        else:
+            patience_counter += 1
+            print(f" -> (Patience: {patience_counter}/{patience})", flush=True)
+            if patience_counter >= patience:
+                print(f"\n[Early Stopping] Dev BLEU không cải thiện sau {patience} epoch liên tiếp.", flush=True)
+                break
+
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+
+    writer.close()
+    print(f"\n=== Huấn luyện hoàn tất! Checkpoint tốt nhất tại Epoch {best_epoch} với Dev BLEU = {best_dev_bleu:.2f} ===")
+
+    # Load best checkpoint for final evaluation
+    checkpoint = torch.load(best_checkpoint_path, map_location=device)
+    model.load_state_dict(checkpoint["model_state_dict"])
+    model.eval()
+
+    # Final Dev Decode & Timing
+    print("\n--- Đang sinh bản dịch cuối cùng trên tập Dev và Test ---")
+    dev_hyps, dev_decode_seconds = generate_translations(
+        model, dev_loader, tokenizer, device, max_len=max_decode_len,
+        decoding=decoding_strategy, beam_size=args.beam_size, alpha=args.length_penalty
+    )
+    write_lines(dev_hyp_path, dev_hyps)
+    print(f"Dev: {len(dev_hyps)} câu sinh trong {dev_decode_seconds:.2f}s ({len(dev_hyps) / dev_decode_seconds:.1f} câu/giây)")
+
+    test_hyps, test_decode_seconds = generate_translations(
+        model, test_loader, tokenizer, device, max_len=max_decode_len,
+        decoding=decoding_strategy, beam_size=args.beam_size, alpha=args.length_penalty
+    )
+    write_lines(test_hyp_path, test_hyps)
+    print(f"Test: {len(test_hyps)} câu sinh trong {test_decode_seconds:.2f}s ({len(test_hyps) / test_decode_seconds:.1f} câu/giây)")
+
+    # Execute official evaluation protocol using src.evaluate
+    print("\n--- Chấm điểm chính thức theo quy trình src.evaluate ---")
+    from src.evaluate import score, freeze
+
+    runs_dir = args.results_dir / "runs"
+    selections_dir = args.results_dir / "selections"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    selections_dir.mkdir(parents=True, exist_ok=True)
+
+    dev_run_output = runs_dir / f"{exp_prefix}-{seed}{suffix}.dev.json"
+    if dev_run_output.exists():
+        dev_run_output.unlink()
+
+    # 1. Score DEV
+    score_dev_args = argparse.Namespace(
+        split="dev",
+        model="transformer",
+        seed=seed,
+        checkpoint=best_checkpoint_path,
+        config=args.config,
+        decoding=decoding_strategy,
+        hyp=dev_hyp_path,
+        hyp_format="text",
+        output=dev_run_output,
+        data_dir=args.data_dir,
+        selection=None,
+        train_seconds=total_train_seconds,
+        decode_seconds=dev_decode_seconds,
+        parameters=total_params,
+        device=device_name,
+    )
+    dev_eval_result = score(score_dev_args)
+    print(f"[DEV SCORE] SacreBLEU: {dev_eval_result['bleu']:.2f} | Chi tiết: {dev_run_output}")
+
+    # 2. Freeze selection based on DEV
+    selection_output = selections_dir / f"{exp_prefix}-{seed}{suffix}.json"
+    if selection_output.exists():
+        selection_output.unlink()
+    freeze([str(dev_run_output)], selection_output)
+    print(f"[FREEZE] Đã khóa selection cho tập test: {selection_output}")
+
+    # 3. Score TEST with locked selection
+    test_run_output = runs_dir / f"{exp_prefix}-{seed}{suffix}.test.json"
+    if test_run_output.exists():
+        test_run_output.unlink()
+
+    score_test_args = argparse.Namespace(
+        split="test",
+        model="transformer",
+        seed=seed,
+        checkpoint=best_checkpoint_path,
+        config=args.config,
+        decoding=decoding_strategy,
+        hyp=test_hyp_path,
+        hyp_format="text",
+        output=test_run_output,
+        data_dir=args.data_dir,
+        selection=selection_output,
+        train_seconds=total_train_seconds,
+        decode_seconds=test_decode_seconds,
+        parameters=total_params,
+        device=device_name,
+    )
+    test_eval_result = score(score_test_args)
+    print(f"\n=======================================================")
+    print(f" KẾT QUẢ CUỐI CÙNG TRÊN TẬP TEST (tst2013)")
+    print(f"Mô hình: Transformer (Ngô Trọng Hiệp)")
+    print(f"SacreBLEU: {test_eval_result['bleu']:.2f}")
+    print(f"Số tham số: {total_params:,}")
+    print(f"Thời gian huấn luyện: {total_train_seconds:.1f}s")
+    print(f"Tốc độ giải mã: {len(test_hyps) / test_decode_seconds:.1f} câu/giây")
+    print(f"Kết quả lưu tại: {test_run_output}")
+    print(f"=======================================================")
+
+
+if __name__ == "__main__":
+    main()

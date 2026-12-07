@@ -1,0 +1,565 @@
+{
+  "split": "test (tst2013)",
+  "total_sentences": 1268,
+  "overall": {
+    "Transformer (Greedy)": {
+      "bleu": 26.97,
+      "bp": 0.9741,
+      "hyp_tokens": 32876,
+      "ref_tokens": 33738,
+      "count": 1268
+    },
+    "Transformer (Beam k=4)": {
+      "bleu": 27.94,
+      "bp": 0.9701,
+      "hyp_tokens": 32744,
+      "ref_tokens": 33738,
+      "count": 1268
+    },
+    "Seq2seq LSTM + Attention": {
+      "bleu": 21.28,
+      "bp": 0.976,
+      "hyp_tokens": 32938,
+      "ref_tokens": 33738,
+      "count": 1268
+    }
+  },
+  "by_length_3tier": [
+    {
+      "bucket": "Ngắn (<15 từ)",
+      "min_len": 1,
+      "max_len": 14,
+      "count": 485,
+      "models": {
+        "Transformer (Greedy)": {
+          "bleu": 27.98,
+          "bp": 0.9712,
+          "hyp_tokens": 5752,
+          "ref_tokens": 5920,
+          "count": 485
+        },
+        "Transformer (Beam k=4)": {
+          "bleu": 28.76,
+          "bp": 0.95,
+          "hyp_tokens": 5631,
+          "ref_tokens": 5920,
+          "count": 485
+        },
+        "Seq2seq LSTM + Attention": {
+          "bleu": 22.73,
+          "bp": 0.9279,
+          "hyp_tokens": 5508,
+          "ref_tokens": 5920,
+          "count": 485
+        }
+      }
+    },
+    {
+      "bucket": "Trung bình (15–30 từ)",
+      "min_len": 15,
+      "max_len": 30,
+      "count": 530,
+      "models": {
+        "Transformer (Greedy)": {
+          "bleu": 27.54,
+          "bp": 0.9781,
+          "hyp_tokens": 13923,
+          "ref_tokens": 14231,
+          "count": 530
+        },
+        "Transformer (Beam k=4)": {
+          "bleu": 28.25,
+          "bp": 0.9733,
+          "hyp_tokens": 13856,
+          "ref_tokens": 14231,
+          "count": 530
+        },
+        "Seq2seq LSTM + Attention": {
+          "bleu": 21.85,
+          "bp": 0.9571,
+          "hyp_tokens": 13633,
+          "ref_tokens": 14231,
+          "count": 530
+        }
+      }
+    },
+    {
+      "bucket": "Dài (>30 từ)",
+      "min_len": 31,
+      "max_len": 9999,
+      "count": 253,
+      "models": {
+        "Transformer (Greedy)": {
+          "bleu": 26.03,
+          "bp": 0.9712,
+          "hyp_tokens": 13201,
+          "ref_tokens": 13587,
+          "count": 253
+        },
+        "Transformer (Beam k=4)": {
+          "bleu": 27.36,
+          "bp": 0.9754,
+          "hyp_tokens": 13257,
+          "ref_tokens": 13587,
+          "count": 253
+        },
+        "Seq2seq LSTM + Attention": {
+          "bleu": 19.89,
+          "bp": 1.0,
+          "hyp_tokens": 13797,
+          "ref_tokens": 13587,
+          "count": 253
+        }
+      }
+    }
+  ],
+  "by_length_5tier": [
+    {
+      "bucket": "1–10 từ",
+      "min_len": 1,
+      "max_len": 10,
+      "count": 292,
+      "models": {
+        "Transformer (Greedy)": {
+          "bleu": 28.56,
+          "bp": 0.9885,
+          "hyp_tokens": 2759,
+          "ref_tokens": 2791,
+          "count": 292
+        },
+        "Transformer (Beam k=4)": {
+          "bleu": 28.76,
+          "bp": 0.9564,
+          "hyp_tokens": 2672,
+          "ref_tokens": 2791,
+          "count": 292
+        },
+        "Seq2seq LSTM + Attention": {
+          "bleu": 21.98,
+          "bp": 0.9345,
+          "hyp_tokens": 2614,
+          "ref_tokens": 2791,
+          "count": 292
+        }
+      }
+    },
+    {
+      "bucket": "11–20 từ",
+      "min_len": 11,
+      "max_len": 20,
+      "count": 445,
+      "models": {
+        "Transformer (Greedy)": {
+          "bleu": 28.22,
+          "bp": 0.9687,
+          "hyp_tokens": 8396,
+          "ref_tokens": 8663,
+          "count": 445
+        },
+        "Transformer (Beam k=4)": {
+          "bleu": 28.88,
+          "bp": 0.9603,
+          "hyp_tokens": 8326,
+          "ref_tokens": 8663,
+          "count": 445
+        },
+        "Seq2seq LSTM + Attention": {
+          "bleu": 23.35,
+          "bp": 0.9406,
+          "hyp_tokens": 8163,
+          "ref_tokens": 8663,
+          "count": 445
+        }
+      }
+    },
+    {
+      "bucket": "21–30 từ",
+      "min_len": 21,
+      "max_len": 30,
+      "count": 278,
+      "models": {
+        "Transformer (Greedy)": {
+          "bleu": 26.85,
+          "bp": 0.9794,
+          "hyp_tokens": 8520,
+          "ref_tokens": 8697,
+          "count": 278
+        },
+        "Transformer (Beam k=4)": {
+          "bleu": 27.8,
+          "bp": 0.9758,
+          "hyp_tokens": 8489,
+          "ref_tokens": 8697,
+          "count": 278
+        },
+        "Seq2seq LSTM + Attention": {
+          "bleu": 20.88,
+          "bp": 0.961,
+          "hyp_tokens": 8364,
+          "ref_tokens": 8697,
+          "count": 278
+        }
+      }
+    },
+    {
+      "bucket": "31–40 từ",
+      "min_len": 31,
+      "max_len": 40,
+      "count": 138,
+      "models": {
+        "Transformer (Greedy)": {
+          "bleu": 26.37,
+          "bp": 0.9898,
+          "hyp_tokens": 5865,
+          "ref_tokens": 5925,
+          "count": 138
+        },
+        "Transformer (Beam k=4)": {
+          "bleu": 27.63,
+          "bp": 0.9826,
+          "hyp_tokens": 5823,
+          "ref_tokens": 5925,
+          "count": 138
+        },
+        "Seq2seq LSTM + Attention": {
+          "bleu": 21.13,
+          "bp": 0.9655,
+          "hyp_tokens": 5724,
+          "ref_tokens": 5925,
+          "count": 138
+        }
+      }
+    },
+    {
+      "bucket": ">40 từ",
+      "min_len": 41,
+      "max_len": 9999,
+      "count": 115,
+      "models": {
+        "Transformer (Greedy)": {
+          "bleu": 25.76,
+          "bp": 0.9565,
+          "hyp_tokens": 7336,
+          "ref_tokens": 7662,
+          "count": 115
+        },
+        "Transformer (Beam k=4)": {
+          "bleu": 27.14,
+          "bp": 0.9698,
+          "hyp_tokens": 7434,
+          "ref_tokens": 7662,
+          "count": 115
+        },
+        "Seq2seq LSTM + Attention": {
+          "bleu": 18.49,
+          "bp": 1.0,
+          "hyp_tokens": 8073,
+          "ref_tokens": 7662,
+          "count": 115
+        }
+      }
+    }
+  ],
+  "examples_20": [
+    {
+      "test_index": 96,
+      "raw_id": "96",
+      "src_len": 6,
+      "src": "Remi knows what love is .",
+      "ref": "Remi biết tình yêu là gì .",
+      "greedy": "Remi biết tình yêu là gì .",
+      "beam4": "Remi biết tình yêu là gì .",
+      "greedy_sbleu": 100.0,
+      "beam4_sbleu": 100.0,
+      "beam_gain": 0.0,
+      "seq2seq": "Mimi biết điều gì tình yêu .",
+      "seq2seq_sbleu": 16.52,
+      "category": "Ngắn (<15 từ) — Dịch tốt"
+    },
+    {
+      "test_index": 106,
+      "raw_id": "106",
+      "src_len": 7,
+      "src": "But most people don &apos;t agree .",
+      "ref": "Nhưng hầu hết mọi người không đồng ý .",
+      "greedy": "Nhưng hầu hết mọi người không đồng ý .",
+      "beam4": "Nhưng hầu hết mọi người không đồng ý .",
+      "greedy_sbleu": 100.0,
+      "beam4_sbleu": 100.0,
+      "beam_gain": 0.0,
+      "seq2seq": "Nhưng hầu hết mọi người không đồng ý .",
+      "seq2seq_sbleu": 100.0,
+      "category": "Ngắn (<15 từ) — Dịch tốt"
+    },
+    {
+      "test_index": 775,
+      "raw_id": "775",
+      "src_len": 7,
+      "src": "It &apos;s much better than that .",
+      "ref": "Hơn mức đó nhiều chứ",
+      "greedy": "Nó tốt hơn thế .",
+      "beam4": "Nó tốt hơn thế .",
+      "greedy_sbleu": 0.0,
+      "beam4_sbleu": 0.0,
+      "beam_gain": 0.0,
+      "seq2seq": "Tốt hơn thế .",
+      "seq2seq_sbleu": 0.0,
+      "category": "Ngắn (<15 từ) — Lỗi/khó"
+    },
+    {
+      "test_index": 874,
+      "raw_id": "874",
+      "src_len": 11,
+      "src": "We gotta flip the script on what a gangsta is .",
+      "ref": "Ta sẽ thay đổi khái niệm về găngxtơ .",
+      "greedy": "Chúng ta phải lật ngược bản ghi hình về một thiên hà là gì .",
+      "beam4": "Chúng ta phải lật lại bản ghi chép của một thiên hà là gì .",
+      "greedy_sbleu": 3.13,
+      "beam4_sbleu": 2.63,
+      "beam_gain": -0.5,
+      "seq2seq": "Chúng ta phải lật ngược lại bản đồ về một cái gạch .",
+      "seq2seq_sbleu": 3.67,
+      "category": "Ngắn (<15 từ) — Lỗi/khó"
+    },
+    {
+      "test_index": 1250,
+      "raw_id": "1250",
+      "src_len": 21,
+      "src": "I remember looking into their tired , bloodshot eyes , for many of them had been underground for 72 hours .",
+      "ref": "Tôi vẫn nhớ khi nhìn vào đôi mắt đỏ quạch , mệt mỏi của họ vì nhiều người đã ở dưới lòng đất tới 72 giờ .",
+      "greedy": "Tôi nhớ là nhìn vào mắt họ , chụp máu , trong số đó đã bị ảnh hưởng dưới lòng đất trong 72 tiếng .",
+      "beam4": "Tôi nhớ khi nhìn vào đôi mắt của họ , chụp máu , trong nhiều người trong số họ đã ở dưới lòng đất trong 72 tiếng .",
+      "greedy_sbleu": 8.26,
+      "beam4_sbleu": 34.93,
+      "beam_gain": 26.67,
+      "seq2seq": "Tôi nhớ mình nhìn vào mắt , mệt mỏi , trong nhiều người đã từng sống dưới đất 72 tiếng .",
+      "seq2seq_sbleu": 11.36,
+      "category": "Trung bình (15–30 từ) — Beam4 sửa lỗi Greedy"
+    },
+    {
+      "test_index": 873,
+      "raw_id": "873",
+      "src_len": 15,
+      "src": "So I want us all to become ecolutionary renegades , gangstas , gangsta gardeners .",
+      "ref": "Tôi muốn tất cả chúng ta trở thành những kẻ nổi loạn xanh hoá , những thợ làm vườn găngxtơ .",
+      "greedy": "Tôi muốn chúng ta trở thành kẻ thù , những người lạ , những người xa lạ .",
+      "beam4": "Tôi muốn tất cả chúng ta trở thành kẻ thù tiến hoá , gangstas , gangsta .",
+      "greedy_sbleu": 16.65,
+      "beam4_sbleu": 37.45,
+      "beam_gain": 20.8,
+      "seq2seq": "Tôi muốn chúng ta trở thành những kẻ thù , sự sặc sạo , găng tay , thợ gác .",
+      "seq2seq_sbleu": 27.33,
+      "category": "Trung bình (15–30 từ) — Beam4 sửa lỗi Greedy"
+    },
+    {
+      "test_index": 658,
+      "raw_id": "658",
+      "src_len": 17,
+      "src": "And I hope what you &apos;re seeing is that these pictures are not pictures of me .",
+      "ref": "Tôi mong rằng bạn nhìn ra được -- những bức ảnh trên không phải là hình ảnh của tôi .",
+      "greedy": "Và tôi hy vọng những gì bạn đang thấy là những bức ảnh này không phải là những bức ảnh của tôi .",
+      "beam4": "Và tôi hy vọng những gì bạn đang thấy là những bức ảnh này không phải là hình ảnh của tôi .",
+      "greedy_sbleu": 19.51,
+      "beam4_sbleu": 38.31,
+      "beam_gain": 18.79,
+      "seq2seq": "Và tôi hy vọng những gì bạn đang thấy là những bức ảnh này không ảnh hưởng tới tôi .",
+      "seq2seq_sbleu": 10.38,
+      "category": "Trung bình (15–30 từ) — Beam4 sửa lỗi Greedy"
+    },
+    {
+      "test_index": 865,
+      "raw_id": "865",
+      "src_len": 16,
+      "src": "Now this is one of my plans . This is what I want to do .",
+      "ref": "Đây là một trong những kế hoạch của tôi . Đây là điều mà tôi muốn làm .",
+      "greedy": "Đây là một trong những kế hoạch của tôi . Đây là điều tôi muốn làm .",
+      "beam4": "Đây là một trong những kế hoạch của tôi . Đây là điều tôi muốn làm .",
+      "greedy_sbleu": 84.28,
+      "beam4_sbleu": 84.28,
+      "beam_gain": 0.0,
+      "seq2seq": "Đây là một trong những kế hoạch của tôi . Đây là điều tôi muốn làm .",
+      "seq2seq_sbleu": 84.28,
+      "category": "Trung bình (15–30 từ) — Dịch tốt"
+    },
+    {
+      "test_index": 445,
+      "raw_id": "445",
+      "src_len": 24,
+      "src": "Because in the mean time , the German Constitutional Court ruled that the implementation of this E.U. directive into German law was unconstitutional .",
+      "ref": "Bởi vì tại thời điểm đó , toà án hiến pháp liên bang đã quy định rằng chỉ thị của Uỷ ban châu Âu này không có hiệu lực trong hệ thống hiến pháp của nước Đức",
+      "greedy": "Bởi vì trong thời gian nghĩa là , luật sư Đức Đạo luật đã dẫn dắt sự kiện của E.U. hướng dẫn của luật lệ Đức là không hợp pháp .",
+      "beam4": "Bởi vì trong thời gian nghĩa là , luật sư Đức Đạo luật đã dẫn dắt sự tham gia của E.U. hướng dẫn vào luật pháp của Đức là không hợp pháp .",
+      "greedy_sbleu": 3.05,
+      "beam4_sbleu": 3.71,
+      "beam_gain": 0.66,
+      "seq2seq": "Bởi vì trong thời gian có nghĩa là chiến dịch Conneclitan đã giải phóng sự kết thúc của E.Uhua và đạo luật của Đức về Đức man là không hợp pháp .",
+      "seq2seq_sbleu": 3.05,
+      "category": "Trung bình (15–30 từ) — Còn lỗi"
+    },
+    {
+      "test_index": 943,
+      "raw_id": "943",
+      "src_len": 16,
+      "src": "We &apos;re going to cheer you on every step of the way , my friend .",
+      "ref": "Chúng tôi sẽ cỗ vũ cháu trên con đường cháu đi , anh bạn nhỏ .",
+      "greedy": "Chúng tôi sẽ gian lận các bạn trên mọi bước , bạn tôi .",
+      "beam4": "Chúng ta sẽ gian lận các bạn trên mọi bước , bạn của tôi .",
+      "greedy_sbleu": 11.33,
+      "beam4_sbleu": 4.0,
+      "beam_gain": -7.33,
+      "seq2seq": "Chúng ta sẽ tới gian cho các bạn một bước , cách bạn tôi .",
+      "seq2seq_sbleu": 3.85,
+      "category": "Trung bình (15–30 từ) — Còn lỗi"
+    },
+    {
+      "test_index": 298,
+      "raw_id": "298",
+      "src_len": 32,
+      "src": "More recently , if you &apos;ve been following the Kenyan press — — these are the attributes that they associated the Kenyan MPs with . But I want to challenge that .",
+      "ref": "Gần đây hơn , nếu bạn đang theo dõi tin tức ở Kenya ---- đây là những thuộc tính đặc trưng mà gắn kết với những quân cảnh Keya . Nhưng tôi muốn phản kháng lại điều đó",
+      "greedy": "Gần đây , nếu bạn đã theo dõi báo chí Kenyan - đây là những đặc tính mà họ liên hệ tới những MPs của Kenyan .",
+      "beam4": "Gần đây , nếu bạn đang theo dõi báo chí Kenyan - đây là những đặc tính mà họ liên hệ tới những MPs của Kenyan . Nhưng tôi muốn thách thức điều đó .",
+      "greedy_sbleu": 8.04,
+      "beam4_sbleu": 25.13,
+      "beam_gain": 17.08,
+      "seq2seq": "Gần đây , nếu bạn đã theo sau báo chí Kenya -- những người thuộc những người thuộc họ chơi nhạc Kenyan .",
+      "seq2seq_sbleu": 4.89,
+      "category": "Dài (>30 từ) — Beam4 cải thiện rõ"
+    },
+    {
+      "test_index": 676,
+      "raw_id": "676",
+      "src_len": 38,
+      "src": "you just need to meet a group of models , because they have the thinnest thighs and the shiniest hair and the coolest clothes , and they &apos;re the most physically insecure women probably on the planet .",
+      "ref": "Bạn chỉ cần gặp gỡ một nhóm người mẫu , vì họ có đôi chân thon nhất , bộ tóc óng ả nhất và mặc những bộ đồ đẹp nhất , và họ có thể là những người phụ nữ bất an nhất trên hành tinh này .",
+      "greedy": "Bạn chỉ cần gặp một nhóm mô hình , bởi vì họ có những người tưởng tượng và mái tóc vàng và bộ áo vàng , và họ là những người duy nhất trong lĩnh vực vật lý nhất có thể trên hành tinh .",
+      "beam4": "Bạn chỉ cần gặp một nhóm mô hình , bởi vì họ có những người già cỗi và mái tóc vàng và bộ quần áo nấu nướng nhất , và họ là những người phụ nữ hoàn toàn không an toàn nhất trên hành tinh này .",
+      "greedy_sbleu": 14.84,
+      "beam4_sbleu": 31.67,
+      "beam_gain": 16.83,
+      "seq2seq": "Bạn chỉ cần gặp một nhóm các mô hình , bởi vì họ có những người khoẻ mạnh và tóc tóc và lông mỡ nhất , và những người đồng hồ nhất định , và họ là những người phụ nữ đa đảng nhất định nhất trên đời .",
+      "seq2seq_sbleu": 20.92,
+      "category": "Dài (>30 từ) — Beam4 cải thiện rõ"
+    },
+    {
+      "test_index": 1155,
+      "raw_id": "1155",
+      "src_len": 33,
+      "src": "We started talking about slavery , and really , I started learning about slavery , for I had certainly known it existed in the world , but not to such a degree .",
+      "ref": "Chúng tôi bắt đầu nói về nô lệ , và thực sự , tôi bắt đầu tìm hiểu về nô lệ vì tôi đã biết chắc rằng nó tồn tại trên thế giới , nhưng không đến mức đó .",
+      "greedy": "Chúng tôi bắt đầu nói về nô lệ , và thực sự , tôi bắt đầu học về nô lệ , vì tôi đã biết nó tồn tại trên thế giới thiệu nó , nhưng không phải với một mức độ như vậy .",
+      "beam4": "Chúng tôi bắt đầu nói về nô lệ , và thực sự , tôi bắt đầu học về nô lệ , vì tôi đã biết nó tồn tại trên thế giới , nhưng không phải với một mức độ như vậy .",
+      "greedy_sbleu": 56.98,
+      "beam4_sbleu": 64.22,
+      "beam_gain": 7.25,
+      "seq2seq": "Chúng tôi bắt đầu bàn về nô lệ , và thực sự , tôi bắt đầu học về nô lệ , cho tôi chắc chắn nó tồn tại trên thế giới , nhưng không phải là một tấm bằng .",
+      "seq2seq_sbleu": 54.72,
+      "category": "Dài (>30 từ) — Giữ ngữ cảnh tốt"
+    },
+    {
+      "test_index": 489,
+      "raw_id": "489",
+      "src_len": 33,
+      "src": "So , in the future , every time you use your mobile phone , let it be a reminder to you that you have to fight for self-determination in the digital age .",
+      "ref": "Như vậy , trong tương lai , mỗi khi bạn sử dụng chiếc điện thoại của mình hãy để nó nhắc nhở bạn rằng bạn phải đấu tranh cho sự tự chủ cá nhân trong thời đại số này .",
+      "greedy": "Vì vậy , trong tương lai , mỗi khi bạn sử dụng điện thoại di động , hãy nhắc nhở bạn rằng bạn phải đấu tranh để tự quyết định trong điện thoại số .",
+      "beam4": "Vì vậy , trong tương lai , mỗi khi bạn sử dụng điện thoại di động , hãy nhắc nhở bạn rằng bạn phải đấu tranh cho sự tự quyết định trong thời đại số .",
+      "greedy_sbleu": 45.43,
+      "beam4_sbleu": 57.72,
+      "beam_gain": 12.3,
+      "seq2seq": "Tương tự trong mỗi thời gian , sử dụng điện thoại di động của mình , để nó trở thành một nhắc kiến cho bạn rằng bạn phải đấu tranh với sự tự quyết định trong thời đại kỹ thuật số .",
+      "seq2seq_sbleu": 20.62,
+      "category": "Dài (>30 từ) — Giữ ngữ cảnh tốt"
+    },
+    {
+      "test_index": 1240,
+      "raw_id": "1240",
+      "src_len": 31,
+      "src": "Driving down a road in Ghana with partners of Free the Slaves , a fellow abolitionist on a moped suddenly sped up to our cruiser and tapped on the window .",
+      "ref": "Lái xe trên đường ở Ghana , cũng những đồng nghiệp trong tổ chức Giải phóng Nô lệ , 1 anh bạn thuộc những người theo chủ nghĩa bãi nô đi xe gắn máy bất ngờ tăng tốc lên ngang xe chúng tôi và gõ vào cửa kính .",
+      "greedy": "Drive xuống một con đường ở Ghana với các bạn của Forte , một người được phong phú trên một chiếc xe bị đột nhiên bị bỗng dưng tụ lại trên cửa sổ và nhét trên cửa sổ .",
+      "beam4": "Đi xuống một con đường ở Ghana với các đối tác của Fashves , một người được bán trên một chiếc xe bị đột nhiên chạy lên trên cửa sổ .",
+      "greedy_sbleu": 3.76,
+      "beam4_sbleu": 3.38,
+      "beam_gain": -0.38,
+      "seq2seq": "Khi đi xuống một đường ở Ghana với các đối tác của Free , Fulbia , một người đồng nghiệp đã bị bẫy bẫy một cái bẫy bẫy lên cửa sổ và cào lên trên cửa sổ .",
+      "seq2seq_sbleu": 4.39,
+      "category": "Dài (>30 từ) — Mất thông tin / sai nghĩa"
+    },
+    {
+      "test_index": 151,
+      "raw_id": "151",
+      "src_len": 45,
+      "src": "Due to weathering , due to U.V. light , due to oxidation , this binder , this bitumen , the glue between the aggregates is going to shrink , and if it shrinks , it gets micro-cracks , and it delaminates from the aggregates .",
+      "ref": "Dưới tác động của thời tiết , bức xạ mặt trời , tình trạng oxy hoá chất nhựa này , nhựa bitum này chất keo dính giữa các khối kết tập này sẽ co lại , và nếu co lại , nó sẽ có những khe nứt cực nhỏ. rồi tróc ra khỏi các khối kết tập .",
+      "greedy": "Nhờ đến nhiệt độ , do Vô Vô Vô Cùng , do khí oxi , người cay đắng , đồng hồ giữa các đồng hồ sẽ nhấm mực , và nếu nó nhét , nó sẽ bị vỡ , và nó sẽ bị vỡ ra khỏi những con vi khuẩn .",
+      "beam4": "Due để nhấn mạnh , vì ánh sáng , vì khí oxi , binder này , đồng hồ này , chất keo này , keo keo giữa các đồng đội sẽ nhét lên và nếu nó nhét , nó sẽ bị vỡ , và nó sẽ trì hoãn từ các đồng tính .",
+      "greedy_sbleu": 5.41,
+      "beam4_sbleu": 4.95,
+      "beam_gain": -0.45,
+      "seq2seq": "Due để kết thúc , do đó , Đức đến Đức . Lời kêu gọi khí oxy , cái này , và những người này có thể đóng băng , và nếu có vết nứt , nó có thể nén nó , nó có thể nén nó lên từ sự phát triển .",
+      "seq2seq_sbleu": 4.19,
+      "category": "Dài (>30 từ) — Mất thông tin / sai nghĩa"
+    },
+    {
+      "test_index": 339,
+      "raw_id": "339",
+      "src_len": 14,
+      "src": "My father was listening to BBC News on his small , gray radio .",
+      "ref": "Bố tôi lúc ấy đang nghe tin tức BBC trên chiếc radio màu xám nhỏ của ông ấy",
+      "greedy": "Cha tôi nghe BC News trên đài phát thanh nhỏ của ông , xám .",
+      "beam4": "Cha tôi đã lắng nghe BBC News trên đài phát thanh nhỏ .",
+      "greedy_sbleu": 9.9,
+      "beam4_sbleu": 3.14,
+      "beam_gain": -6.75,
+      "seq2seq": "Bố tôi là nghe BBC News trên radio , radio .",
+      "seq2seq_sbleu": 5.22,
+      "category": "Từ hiếm / Subword BPE — Thử thách ngữ nghĩa"
+    },
+    {
+      "test_index": 32,
+      "raw_id": "32",
+      "src_len": 14,
+      "src": "I was so scared , I thought my heart was going to explode .",
+      "ref": "Tôi đã vô cùng sợ hãi , và có cảm giác như tim mình sắp nổ tung .",
+      "greedy": "Tôi sợ hãi , tôi nghĩ trái tim của tôi sẽ khám phá .",
+      "beam4": "Tôi rất sợ , tôi nghĩ trái tim của tôi sẽ khám phá .",
+      "greedy_sbleu": 9.45,
+      "beam4_sbleu": 3.19,
+      "beam_gain": -6.26,
+      "seq2seq": "Tôi rất sợ hãi , tôi nghĩ rằng trái tim của mình sẽ nổ tung .",
+      "seq2seq_sbleu": 14.95,
+      "category": "Từ hiếm / Subword BPE — Thử thách ngữ nghĩa"
+    },
+    {
+      "test_index": 892,
+      "raw_id": "892",
+      "src_len": 13,
+      "src": "It &apos;s one of the six lions which were killed in Nairobi .",
+      "ref": "Đây là một trong sáu con sư tử đã bị giết ở Nairobi .",
+      "greedy": "Đó là một trong 6 sư tử vong do Nairobi .",
+      "beam4": "Đó là một trong 6 sư tử đã bị giết ở Nairobi .",
+      "greedy_sbleu": 15.61,
+      "beam4_sbleu": 62.07,
+      "beam_gain": 46.46,
+      "seq2seq": "Đó là một trong số 6 con sư tử bị giết chết Nairobi .",
+      "seq2seq_sbleu": 22.36,
+      "category": "Từ hiếm / Subword BPE — Beam4 cải thiện"
+    },
+    {
+      "test_index": 19,
+      "raw_id": "19",
+      "src_len": 14,
+      "src": "This is a satellite picture showing North Korea at night compared to neighbors .",
+      "ref": "Đây là một bức ảnh từ vệ tinh chụp Bắc Triều Tiên vào ban đêm trong tương quan với các nước xung quanh .",
+      "greedy": "Đây là bức ảnh vệ tinh cho thấy Bắc Triều Tiên ở trong đêm so với hàng xóm .",
+      "beam4": "Đây là một bức ảnh vệ tinh cho thấy Bắc Triều Tiên vào ban đêm so với hàng xóm .",
+      "greedy_sbleu": 10.51,
+      "beam4_sbleu": 37.74,
+      "beam_gain": 27.23,
+      "seq2seq": "Đây là bức ảnh vệ tinh cho thấy Bắc Triều Tối vào đêm đã so với các nhà hàng xóm .",
+      "seq2seq_sbleu": 7.52,
+      "category": "Từ hiếm / Subword BPE — Beam4 cải thiện"
+    }
+  ]
+}

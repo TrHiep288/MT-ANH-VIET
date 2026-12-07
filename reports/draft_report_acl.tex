@@ -1,0 +1,283 @@
+% Bản nháp Báo cáo Tuần 5 - Bài tập lớn môn Học sâu (Đề tài 8)
+% Định dạng theo template chính thức của Hội nghị ACL (sử dụng trên Overleaf / XeLaTeX hoặc pdfLaTeX)
+\documentclass[11pt,a4paper]{article}
+\usepackage[final]{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T5,T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[vietnamese,english]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{microtype}
+
+\title{Dịch máy Anh--Việt: Đối chiếu Kiến trúc Seq2seq Attention và Transformer trên Tập dữ liệu IWSLT'15}
+
+\author{
+  Văn Đức Hiếu (24022331) \quad
+  Ngô Trọng Hiệp (24022325) \quad
+  Lương Quang Hoàng (24022337) \\
+  Khoa Công nghệ Thông tin, Trường Đại học Công nghệ -- ĐHQGHN \\
+  \texttt{\{24022331, 24022325, 24022337\}@vnu.edu.vn}
+}
+
+\begin{document}
+\selectlanguage{vietnamese}
+\maketitle
+
+\begin{abstract}
+Báo cáo này trình bày việc tự cài đặt, huấn luyện và phân tích thực nghiệm hai kiến trúc dịch máy nơ-ron (NMT) cho cặp ngôn ngữ Anh--Việt trên bộ dữ liệu IWSLT'15: (1) mô hình cơ sở Seq2seq BiLSTM kết hợp Bahdanau Attention (10,81M tham số) và (2) mô hình Transformer thu gọn (9,82M tham số). Để đảm bảo tính công bằng thực nghiệm, cả hai mô hình dùng chung quy trình tiền xử lý, bộ tách từ Shared BPE (8.000 phép gộp, từ vựng 8.360 đơn vị) và giao thức chấm điểm SacreBLEU khóa tập kiểm thử. Trên tập \texttt{tst2013}, Seq2seq đạt \textbf{21,28 SacreBLEU} (Greedy, Seed 42), trong khi Transformer dù ít tham số hơn đạt trung bình qua 3 seed ngẫu nhiên (42, 123, 999) là \textbf{26,93 $\pm$ 0,05 SacreBLEU} (Greedy; Seed 42 đạt 26,97) và tăng lên \textbf{27,96 $\pm$ 0,06 SacreBLEU} (+6,68 điểm so với Seq2seq; Seed 999 đạt đỉnh 28,03) khi áp dụng Beam Search ($k=4$, hệ số phạt độ dài $\alpha=0,6$), vượt mốc tham chiếu của \citet{luong2015stanford} (23,3 BLEU). Nghiên cứu triệt tiêu (Ablation Study) khẳng định tầm quan trọng sống còn của lịch trình Noam warm-up (bỏ warm-up làm điểm Test giảm xuống chỉ còn 1,96 BLEU) và ưu thế của $h=4$ đầu chú ý so với $h=2$ (26,97 so với 26,65 BLEU). Phân tích theo độ dài câu nguồn cho thấy trên các câu rất dài ($>40$ từ), Seq2seq suy giảm xuống 18,49 BLEU còn Transformer với Beam Search giữ vững 27,14 BLEU (+8,65 điểm).
+\end{abstract}
+
+\section{Giới thiệu}
+
+Dịch máy nơ-ron (Neural Machine Translation -- NMT) đã chuyển dịch từ các kiến trúc hồi quy (RNN/LSTM) kết hợp cơ chế chú ý \citep{bahdanau2015neural} sang kiến trúc Transformer dựa hoàn toàn trên tự chú ý \citep{vaswani2017attention}. Cặp ngôn ngữ Anh--Việt đặt ra thách thức đáng kể do khác biệt về cấu trúc trật tự từ (ví dụ cụm danh từ đảo ngược tính từ trong tiếng Việt), hiện tượng phân tách âm tiết và từ hiếm trong ngữ liệu khẩu ngữ TED Talks.
+
+Trong bài tập lớn Đề tài 8, nhóm thực hiện tự cài đặt từ đầu hai hệ thống dịch Anh--Việt nhằm trả lời ba câu hỏi nghiên cứu: (1) Transformer thu gọn cải thiện như thế nào so với Seq2seq LSTM + Bahdanau Attention ở cả chất lượng dịch và tốc độ xử lý câu dài; (2) Giải mã Beam Search ảnh hưởng ra sao tới các nhóm độ dài câu khác nhau; và (3) Các thành phần như lịch trình Noam warm-up và số đầu chú ý đóng góp thế nào vào sự hội tụ.
+
+\textbf{Phân công thành viên:}
+\begin{itemize}
+    \item \textbf{Văn Đức Hiếu (24022331):} Tải và kiểm chứng toàn vẹn dữ liệu, làm sạch chống rò rỉ, xây dựng Shared BPE tokenizer, hợp đồng batch dùng chung và giao thức chấm điểm SacreBLEU khóa tập test.
+    \item \textbf{Ngô Trọng Hiệp (24022325):} Tự cài đặt kiến trúc Transformer thu gọn (module hóa), vòng lặp huấn luyện AMP/tích lũy gradient, Beam Search, TensorBoard logging, phân tích lỗi và giao diện demo.
+    \item \textbf{Lương Quang Hoàng (24022337):} Tự cài đặt baseline Seq2seq BiLSTM + Bahdanau Attention, huấn luyện trên toàn bộ dữ liệu, xuất bảng phân tích 20 câu và attention maps đối chiếu.
+\end{itemize}
+
+\section{Dữ liệu và Giao thức Đánh giá}
+
+\subsection{Tiền xử lý và Chống rò rỉ Dữ liệu}
+Nhóm sử dụng tập dữ liệu chuẩn IWSLT'15 English--Vietnamese \citep{luong2015stanford} gồm tập huấn luyện (\texttt{train}), phát triển (\texttt{tst2012} làm \texttt{dev}) và kiểm thử (\texttt{tst2013} làm \texttt{test}). Toàn bộ 6 tệp gốc được kiểm tra mã băm SHA-256 trước khi xử lý. Văn bản chỉ chuẩn hóa Unicode NFC và gộp khoảng trắng dư; giữ nguyên phân biệt chữ hoa/thường, dấu câu và các thực thể HTML nhằm khớp với tệp tham chiếu gốc.
+
+Để loại bỏ rò rỉ dữ liệu (\textit{data leakage}), quy trình lọc chỉ áp dụng trên tập \texttt{train}: loại 2 dòng sai căn chỉnh xác minh thủ công (dòng 133316--133317), 151 cặp rỗng, 621 lần xuất hiện trùng với \texttt{dev}/\texttt{test} và 406 cặp trùng nội bộ. Các tập \texttt{dev} (1.553 câu) và \texttt{test} (1.268 câu) được giữ nguyên vẹn cả số dòng lẫn nội dung byte. Bảng~\ref{tab:dataset} tóm tắt thống kê sau làm sạch.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Tập dữ liệu} & \textbf{Gốc} & \textbf{Sau lọc} & \textbf{Độ dài TB (EN / VI)} \\
+\midrule
+Train & 133.317 & 132.137 & 20,45 / 25,03 \\
+Dev (\texttt{tst2012}) & 1.553 & 1.553 & 18,02 / 22,08 \\
+Test (\texttt{tst2013}) & 1.268 & 1.268 & 20,39 / 25,79 \\
+\bottomrule
+\end{tabular}
+\caption{Thống kê bộ dữ liệu IWSLT'15 Anh--Việt sau làm sạch và kiểm tra rò rỉ.}
+\label{tab:dataset}
+\end{table}
+
+\subsection{Bộ tách từ Shared BPE và Khóa tập Test}
+Sử dụng \texttt{subword-nmt} \citep{sennrich2016neural} học 8.000 phép gộp duy nhất trên hỗn hợp \texttt{train.en + train.vi}, thu được từ điển dùng chung gồm \textbf{8.360} đơn vị (trong đó 4 token điều khiển: \texttt{<pad>=0}, \texttt{<unk>=1}, \texttt{<bos>=2}, \texttt{<eos>=3}). Trên tập \texttt{test}, số token chưa biết (\texttt{<unk>}) chỉ chiếm 1/31.613 token ở tiếng Anh và 2/35.458 token ở tiếng Việt.
+
+Toàn bộ kết quả được đánh giá bằng \texttt{sacrebleu} 2.5.1 \citep{post2018call} với cấu hình \texttt{tokenize=13a, lowercase=False, smooth=exp}. Nhóm áp dụng cơ chế khóa lựa chọn (\texttt{freeze}): mọi quyết định chọn epoch và cấu hình phải chốt dựa trên điểm \texttt{dev} trước khi được phép mở chấm tập \texttt{test} một lần duy nhất.
+
+\section{Phương pháp}
+
+\subsection{Baseline: Seq2seq BiLSTM + Bahdanau Attention}
+Mô hình cơ sở tuân theo kiến trúc Encoder--Decoder hồi quy kết hợp cơ chế chú ý cộng tính \citep{bahdanau2015neural} với tổng số \textbf{10.805.672} tham số (không chia sẻ embedding nguồn/đích, \texttt{embedding\_dim=256}, \texttt{dropout=0,1}):
+\begin{itemize}
+    \item \textbf{Encoder:} Mạng BiLSTM 2 tầng (\texttt{hidden\_size=128} mỗi chiều, ghép nối hai chiều thành $256$ chiều), sử dụng \texttt{pack\_padded\_sequence} với \texttt{enforce\_sorted=False} để bỏ qua đệm \texttt{PAD}.
+    \item \textbf{Bahdanau Attention:} Tại bước giải mã $t$, trọng số chú ý $\alpha_{t,i}$ lên trạng thái ẩn nguồn $h_i$ (che vị trí \texttt{PAD}) được tính bằng mạng truyền thẳng 1 tầng ẩn (\texttt{attention\_dim=256}):
+    \begin{equation}
+        e_{t,i} = v_a^\top \tanh(W_a s_{t-1} + U_a h_i), \quad \alpha_{t,i} = \text{softmax}(e_t)_i.
+    \end{equation}
+    \item \textbf{Decoder:} Mạng LSTM 2 tầng (\texttt{hidden\_size=256}), huấn luyện với \textit{Teacher Forcing} $100\%$, tối ưu Adam (\texttt{lr=0,001}), batch kích thước 16 nhóm theo độ dài (\textit{length bucketing}) trên GPU Tesla T4 (chọn checkpoint tốt nhất tại Epoch 14, dừng sớm tại Epoch 18).
+\end{itemize}
+
+\subsection{Mô hình chính: Transformer thu gọn}
+Nhóm tự cài đặt kiến trúc Encoder--Decoder Transformer \citep{vaswani2017attention} từ đầu với PyTorch gồm 6 mô-đun độc lập (\texttt{embeddings}, \texttt{attention}, \texttt{feedforward}, \texttt{encoder}, \texttt{decoder}, \texttt{transformer}). Cấu hình thu gọn sử dụng $N=3$ tầng Encoder, $N=3$ tầng Decoder, số chiều mô hình $d_{\text{model}} = 256$, $h = 4$ đầu chú ý ($d_k = d_v = 64$), tầng truyền thẳng $d_{\text{ff}} = 1024$ dùng kích hoạt ReLU và tỷ lệ \texttt{dropout} $= 0,1$. Tầng nhúng từ được chia sẻ trọng số giữa Encoder và Decoder, tổng số tham số là \textbf{9.818.280}.
+
+\textbf{Mã hóa vị trí (Positional Encoding):} Do không có cấu trúc hồi quy, tín hiệu vị trí được cộng trực tiếp vào vector nhúng đã nhân tỷ lệ $\sqrt{d_{\text{model}}}$:
+\begin{align}
+    \text{PE}_{(pos, 2i)} &= \sin\left(\frac{pos}{10000^{2i / d_{\text{model}}}}\right), \\
+    \text{PE}_{(pos, 2i+1)} &= \cos\left(\frac{pos}{10000^{2i / d_{\text{model}}}}\right).
+\end{align}
+
+\textbf{Scaled Dot-Product Multi-Head Attention:} Với các ma trận truy vấn $Q$, khóa $K$ và giá trị $V$:
+\begin{equation}
+    \text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^\top}{\sqrt{d_k}} + M\right)V,
+\end{equation}
+trong đó $M$ gán giá trị $-\infty$ ($-10^4$ khi chạy FP16 AMP để tránh tràn số dưới) tại các vị trí đệm \texttt{PAD} và các vị trí tương lai đối với mặt nạ nhân quả (\textit{Causal Mask}) trong tầng Self-Attention của Decoder.
+
+\subsection{Mở rộng: Giải mã Beam Search}
+Bên cạnh giải mã tham lam (\textit{Greedy Decoding}) chọn $\arg\max_y P(y \mid y_{<t}, X)$ tại mỗi bước, nhóm cài đặt thuật toán Beam Search duy trì song song $k=4$ chuỗi ứng viên tốt nhất kèm chuẩn hóa độ dài GNMT \citep{wu2016google} với $\alpha = 0,6$:
+\begin{equation}
+    S(Y, X) = \frac{\log P(Y \mid X)}{\left(\frac{5 + |Y|}{6}\right)^\alpha}.
+\end{equation}
+Chuẩn hóa độ dài giúp khắc phục thiên kiến chọn câu ngắn của hàm tổng log-xác suất.
+
+\section{Thiết lập Thực nghiệm}
+
+Mô hình Transformer được huấn luyện trên GPU \textbf{NVIDIA GeForce RTX 4050 Laptop (6GB VRAM)} với tối ưu hóa Adam ($\beta_1 = 0,9, \beta_2 = 0,98, \epsilon = 10^{-9}$) và lịch trình Noam warm-up ($4.000$ bước, $lr_{\text{đỉnh}} = 5 \times 10^{-4}$). Hàm mất mát sử dụng Cross-Entropy bỏ qua \texttt{PAD} kèm Label Smoothing $\epsilon = 0,1$ \citep{szegedy2016rethinking} và cắt chuẩn gradient ở mức $1,0$.
+
+Để tối ưu bộ nhớ VRAM 6GB, quá trình huấn luyện áp dụng độ chính xác hỗn hợp FP16 AMP, tích lũy gradient 2 bước với \texttt{batch\_size=32} (tương đương batch hiệu dụng 64) và lọc bỏ các câu dài bất thường $>128$ token trên tập \texttt{train} (giữ lại $131.796 / 132.137 = 99,74\%$ dữ liệu; tập \texttt{dev} và \texttt{test} không lọc). Checkpoint tốt nhất (Seed 42) hội tụ tại Epoch 12 theo tiêu chí BLEU trên tập \texttt{dev} (dừng sớm \texttt{patience=4}).
+
+\section{Kết quả và Phân tích}
+
+\subsection{Quá trình hội tụ: Seq2seq vs Transformer}
+Hình~\ref{fig:loss_bleu} và Hình~\ref{fig:seq_vs_tr} minh họa diễn biến hàm mất mát và điểm SacreBLEU trên tập \texttt{dev} (\texttt{tst2012}, Seed 42). Với Transformer, Train Loss giảm đều từ $6,3133$ (Epoch 1) xuống $2,9893$ (Epoch 12) và Dev Loss giảm từ $4,9934$ xuống $3,2736$. Khi đối chiếu tiến trình Dev BLEU, Seq2seq tăng nhanh ở Epoch 1 ($12,59$ so với $2,77$ của Transformer trong giai đoạn warm-up ban đầu) nhưng nhanh chóng bão hòa quanh mức đỉnh $19,36$ ở Epoch 14 (dừng sớm ở Epoch 18). Ngược lại, Transformer vượt qua Seq2seq ngay từ Epoch 3 ($18,76$ so với $16,66$) và tiếp tục tăng ổn định lên \textbf{24,24 BLEU} tại Epoch 12.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{figures/loss_curves.png}
+    \includegraphics[width=\linewidth]{figures/seq2seq_vs_transformer_bleu.png}
+    \caption{Đường cong Train/Dev Loss của Transformer (trên) và đối chiếu tiến trình Dev SacreBLEU giữa Transformer và Seq2seq BiLSTM + Bahdanau (dưới).}
+    \label{fig:loss_bleu}
+    \label{fig:seq_vs_tr}
+\end{figure}
+
+\subsection{Kết quả Định lượng chính và Mở rộng Đa seed / Beam Search}
+Bảng~\ref{tab:main_results} tổng hợp kết quả đo đạc chính thức trên tập kiểm thử \texttt{tst2013}. Dù sở hữu ít tham số hơn ($9,82\text{M}$ so với $10,81\text{M}$ của Seq2seq), Transformer vượt trội hoàn toàn và cực kỳ ổn định qua 3 seed độc lập (42, 123, 999): đạt trung bình \textbf{26,93 $\pm$ 0,05 BLEU} ở chế độ Greedy (các seed lần lượt đạt $26,97$, $26,94$, $26,87$; $+5,65$ BLEU trung bình so với Seq2seq $21,28$) và đạt \textbf{27,96 $\pm$ 0,06 BLEU} với Beam Search ($k=4$, các seed lần lượt đạt $27,94$, $27,92$, $28,03$; $+6,68$ BLEU so với Seq2seq và $+4,66$ BLEU so với mốc tham chiếu \citet{luong2015stanford}). Đồng thời, cài đặt Beam Search vector hóa trên GPU RTX 4050 đạt tốc độ giải mã $52,0$--$54,8$ câu/giây.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{llrrr}
+\toprule
+\textbf{Mô hình} & \textbf{Giải mã} & \textbf{Seeds} & \textbf{Dev} & \textbf{Test} \\
+\midrule
+\citet{luong2015stanford} & Beam & -- & -- & 23,30 \\
+Seq2seq BiLSTM (Hoàng) & Greedy & 42 & 19,36 & 21,28 \\
+\midrule
+Transformer (Hiệp, $9,82\text{M}$) & Greedy & 42 & 24,24 & 26,97 \\
+Transformer (Hiệp, $9,82\text{M}$) & Greedy & 123 & 24,30 & 26,94 \\
+Transformer (Hiệp, $9,82\text{M}$) & Greedy & 999 & 24,43 & 26,87 \\
+\textit{Transformer Greedy (Mean $\pm$ Std)} & Greedy & 3 seeds & $24,32 \pm 0,10$ & $26,93 \pm 0,05$ \\
+\midrule
+Transformer (Hiệp, $9,82\text{M}$) & Beam4 & 42 & 25,43 & 27,94 \\
+Transformer (Hiệp, $9,82\text{M}$) & Beam4 & 123 & 25,20 & 27,92 \\
+Transformer (Hiệp, $9,82\text{M}$) & Beam4 & 999 & \textbf{25,58} & \textbf{28,03} \\
+\textit{Transformer Beam4 (Mean $\pm$ Std)} & Beam4 & 3 seeds & $\mathbf{25,40 \pm 0,19}$ & $\mathbf{27,96 \pm 0,06}$ \\
+\bottomrule
+\end{tabular}
+\caption{Đối chiếu SacreBLEU trên tập Dev (\texttt{tst2012}) và Test (\texttt{tst2013}) giữa mô hình tham chiếu, Seq2seq (Hoàng, $10,81\text{M}$) và Transformer (Hiệp, $9,82\text{M}$) qua 3 seed (42, 123, 999).}
+\label{tab:main_results}
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.92\linewidth]{figures/decoding_comparison.png}
+    \caption{So sánh hiệu quả giữa Greedy Search và Beam Search ($k=4, \alpha=0,6$) trên tập \texttt{tst2013}.}
+    \label{fig:decoding}
+\end{figure}
+
+\subsection{Nghiên cứu Triệt tiêu (Ablation Study)}
+Để đánh giá đóng góp của từng quyết định thiết kế trong kiến trúc Transformer, nhóm tiến hành hai thí nghiệm triệt tiêu trên cùng dữ liệu, cùng seed 42 và cùng số tham số (9,82M), kết quả được tổng hợp ở Bảng~\ref{tab:ablation} và Hình~\ref{fig:ablation}:
+
+\begin{itemize}
+    \item \textbf{Bỏ giai đoạn Noam Warm-up (\texttt{warmup\_steps=1}):} Tốc độ học giảm ngay theo $1/\sqrt{\text{step}}$ từ những bước đầu tiên ($lr$ tụt xuống $1,1 \times 10^{-5}$ ngay cuối Epoch 1). Do các ma trận chiếu và LayerNorm chưa kịp thích nghi, điểm BLEU trên tập Dev sau 10 epoch chỉ đạt $1,57$ và tập Test đạt \textbf{1,96 BLEU} (giảm $\mathbf{-25,01}$ điểm so với mô hình chuẩn).
+    \item \textbf{Giảm số đầu chú ý ($h=4 \to h=2$):} Dù tổng số tham số giữ nguyên ($9,82\text{M}$) và mỗi đầu có chiều lớn hơn ($d_k=128$ thay vì $64$), việc thu hẹp số không gian con chú ý làm Dev BLEU giảm nhẹ từ $24,24 \to 24,14$ và Test BLEU giảm từ $26,97 \to \mathbf{26,65}$ ($-0,32$ điểm). Điều này chứng minh $h=4$ giúp mô hình nắm bắt đồng thời nhiều mối quan hệ cú pháp--ngữ nghĩa đa dạng hơn.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Cấu hình thí nghiệm} & \textbf{Dev BLEU} & \textbf{Test BLEU} & \textbf{$\Delta$ Test} \\
+\midrule
+Transformer chuẩn ($h=4$, Beam4) & \textbf{25,43} & \textbf{27,94} & $+0,97$ \\
+Transformer chuẩn ($h=4$, Greedy) & 24,24 & 26,97 & -- \\
+\midrule
+Ablation: Giảm Head ($h=2$, Greedy) & 24,14 & 26,65 & $-0,32$ \\
+Ablation: Bỏ Warm-up (Greedy) & 1,57 & 1,96 & $\mathbf{-25,01}$ \\
+\bottomrule
+\end{tabular}
+\caption{Kết quả nghiên cứu triệt tiêu (Ablation Study) trên IWSLT'15 En--Vi (Seed 42).}
+\label{tab:ablation}
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{figures/ablation_comparison.png}
+    \caption{So sánh hiệu năng giữa cấu hình chuẩn và các biến thể Ablation trên tập \texttt{tst2013}.}
+    \label{fig:ablation}
+\end{figure}
+
+\subsection{Phân tích theo Độ dài Câu nguồn}
+Để kiểm chứng khả năng xử lý ngữ cảnh xa giữa kiến trúc hồi quy (LSTM) và tự chú ý (Transformer), nhóm chia 1.268 câu tập \texttt{tst2013} theo số từ câu nguồn (Bảng~\ref{tab:length_bleu} và Hình~\ref{fig:length_bleu}).
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Độ dài} & \textbf{Câu} & \textbf{LSTM} & \textbf{Tr-Greedy} & \textbf{Tr-Beam4} & \textbf{$\Delta$} \\
+\midrule
+Ngắn ($<15$) & 485 & 22,73 & 27,98 & \textbf{28,76} & $+6,03$ \\
+TB (15--30) & 530 & 21,85 & 27,54 & \textbf{28,25} & $+6,40$ \\
+Dài ($>30$) & 253 & 19,89 & 26,03 & \textbf{27,36} & $\mathbf{+7,47}$ \\
+\midrule
+\textit{$>40$ từ} & 115 & 18,49 & 25,76 & \textbf{27,14} & $\mathbf{+8,65}$ \\
+\bottomrule
+\end{tabular}
+\caption{SacreBLEU trên \texttt{tst2013} theo độ dài câu nguồn ($\Delta$: mức vượt của Transformer Beam4 so với Seq2seq LSTM).}
+\label{tab:length_bleu}
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{figures/length_bleu.png}
+    \caption{Đối chiếu SacreBLEU theo 5 khoảng độ dài câu nguồn giữa Seq2seq LSTM và Transformer.}
+    \label{fig:length_bleu}
+\end{figure}
+
+Kết quả khẳng định giả thuyết cốt lõi của đề tài: với các câu rất dài ($>40$ từ), Seq2seq LSTM bị suy giảm rõ rệt xuống $18,49$ BLEU do giới hạn truyền tải thông tin tuần tự qua trạng thái ẩn, trong khi Transformer (Self-Attention kết nối trực tiếp mọi cặp từ với độ dài đường đi $O(1)$) kết hợp Beam Search vẫn giữ vững $27,14$ BLEU — tạo ra khoảng cách lên tới $\mathbf{+8,65}$ BLEU. Đồng thời, mức tăng của Beam4 so với Greedy cũng tăng đơn điệu từ $+0,20$ (1--10 từ) lên $+1,38$ BLEU ($>40$ từ).
+
+\subsection{Phân tích Lỗi (Error Analysis)}
+Nhóm trích xuất 20 câu mẫu đại diện từ tập \texttt{tst2013} (\texttt{reports/error\_analysis.md}) đối chiếu cả ba hệ thống (Bảng~\ref{tab:errors}):
+
+\begin{enumerate}
+    \item \textbf{Khắc phục lỗi cục bộ và bổ sung ngữ cảnh:} Ở Mẫu \#1250 (21 từ), Seq2seq lược mất ý \textit{``bloodshot''} và \textit{``underground''} thành \textit{``sống dưới đất''} ($11,36$ sBLEU), Transformer Greedy còn lúng túng (\textit{``bị ảnh hưởng''}), nhưng Beam4 tái tạo chính xác đại từ và vế sau ($34,93$ sBLEU). Ở Mẫu \#658, Seq2seq đảo sai nghĩa \textit{``không phải hình ảnh của tôi''} thành \textit{``không ảnh hưởng tới tôi''} ($10,38$ sBLEU), trong khi Beam4 dịch đúng hoàn toàn ($38,31$ sBLEU).
+    \item \textbf{Duy trì ngữ cảnh câu dài:} Ở các câu 33--36 từ, Transformer giữ trọn vẹn các vế phụ thuộc xa thay vì lặp từ hoặc bỏ vế cuối như Seq2seq.
+    \item \textbf{Hạn chế lặp từ ở Beam Search (Degeneration):} Ở một số câu tiếng lóng/OOV (như Mẫu \#876 \textit{``Get gangsta with your shovel''}), Beam Search chưa có chặn lặp n-gram có thể rơi vào vòng lặp từ cục bộ.
+    \item \textbf{Thực thể tên riêng và Subword hiếm:} Cả Seq2seq lẫn Transformer đều gặp khó khăn với tên riêng ít gặp (ví dụ \textit{``Remi''} $\to$ \textit{``Mimi''} ở Seq2seq Mẫu \#96; \textit{``Constitutional Court''} $\to$ \textit{``luật sư Đức Đạo luật''} ở Transformer Mẫu \#445).
+\end{enumerate}
+
+\begin{table*}[t]
+\centering
+\small
+\begin{tabular}{p{1.5cm}p{3.8cm}p{3.1cm}p{3.1cm}p{3.2cm}}
+\toprule
+\textbf{Loại / ID} & \textbf{Nguồn (EN) \& Tham chiếu} & \textbf{Seq2seq LSTM} & \textbf{Transformer Greedy} & \textbf{Transformer Beam4} \\
+\midrule
+Giữ đúng nghĩa phủ định (\#658) & \textbf{EN:} And I hope what you 're seeing is that these pictures are not pictures of me . & ...những bức ảnh này \textbf{không ảnh hưởng tới tôi} . \textit{(10,38)} & ...những bức ảnh này không phải là những bức ảnh của tôi . \textit{(19,51)} & ...những bức ảnh này \textbf{không phải là hình ảnh của tôi} . \textit{(38,31)} \\
+\midrule
+Câu 21 từ nhiều vế (\#1250) & \textbf{EN:} I remember looking into their tired , bloodshot eyes , for many of them had been underground for 72 hours . & Tôi nhớ mình nhìn vào mắt , mệt mỏi , trong nhiều người đã từng sống dưới đất 72 tiếng . \textit{(11,36)} & Tôi nhớ là nhìn vào mắt họ , chụp máu , trong số đó đã bị ảnh hưởng dưới lòng đất trong 72 tiếng . \textit{(8,26)} & Tôi nhớ khi nhìn vào đôi mắt của họ , chụp máu , trong nhiều người trong số họ đã ở dưới lòng đất trong 72 tiếng . \textit{(34,93)} \\
+\midrule
+Tên riêng ngắn (\#96) & \textbf{EN:} Remi knows what love is . \newline \textbf{Ref:} Remi biết tình yêu là gì . & \textbf{Mimi} biết \textbf{điều gì tình yêu} . \textit{(16,52)} & \textbf{Remi biết tình yêu là gì .} \textit{(100,00)} & \textbf{Remi biết tình yêu là gì .} \textit{(100,00)} \\
+\midrule
+Thuật ngữ pháp lý (\#445) & \textbf{EN:} ...the German Constitutional Court ruled that the implementation of this E.U. directive... & ...Tối cao Đức đã ra quyết định thực hiện quy tắc của chính quyền Đức... \textit{(7,88)} & ...luật sư Đức Đạo luật đã dẫn dắt sự kiện của E.U. ... \textit{(3,05)} & ...luật sư Đức Đạo luật đã dẫn dắt sự tham gia của E.U. ... \textit{(3,71)} \\
+\bottomrule
+\end{tabular}
+\caption{Đối chiếu bản dịch định tính giữa Seq2seq BiLSTM (Hoàng) và Transformer (Hiệp) trên tập Test (\texttt{tst2013}). Số trong ngoặc là sentence-level SacreBLEU.}
+\label{tab:errors}
+\end{table*}
+
+\subsection{Trực quan hóa Bản đồ Chú ý (Cross-Attention)}
+Hình~\ref{fig:attention} minh họa trọng số Cross-Attention trung bình của 4 đầu chú ý tại tầng Decoder thứ 3 đối với câu \textit{``I would like to talk to you about a very special group of animals .''}. Bên cạnh đường chéo chính xác giữa chủ--vị (\texttt{I} $\leftrightarrow$ \texttt{Tôi}, \texttt{you} $\leftrightarrow$ \texttt{các bạn}, \texttt{about} $\leftrightarrow$ \texttt{về}), biểu đồ cho thấy rõ năng lực tự học \textbf{đảo trật tự ngữ pháp Anh--Việt}: mô hình dịch danh từ trung tâm \textit{``nhóm động vật''} trước (chú ý vào \texttt{group} và \texttt{animals}), sau đó mới quay ngược sang trái để tập trung mạnh vào cụm tính từ bổ nghĩa \textit{``very special''} khi sinh từ \textit{``rất đặc biệt''}.
+
+Ngoài ra, nhóm cũng xuất 3 biểu đồ Cross-Attention của Transformer trên đúng 3 câu kiểm thử của Seq2seq (\texttt{\#571}, \texttt{\#141}, \texttt{\#319}, lưu tại \texttt{reports/figures/transformer\_attention\_\{0571,0141,0319\}.png}) để đối chiếu trực tiếp 1--1 với bản đồ Bahdanau Attention của Seq2seq: ở câu \#141 (\textit{``It has disadvantages , of course...''}), Seq2seq trượt căn chỉnh và dịch sai \textit{``disadvantages''} thành \textit{``kẻ thù''}, trong khi Transformer tập trung sắc nét vào subword \texttt{disadvantages} và dịch chính xác thành \textit{``bất lợi''}.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{figures/attention_heatmap_sample.png}
+    \caption{Bản đồ chú ý chéo (Cross-Attention, tầng Decoder 3) trên câu ví dụ của tập \texttt{tst2013}, minh họa sự đảo trật tự từ \textit{``very special group of animals''} $\leftrightarrow$ \textit{``nhóm động vật rất đặc biệt''}.}
+    \label{fig:attention}
+\end{figure}
+
+\section{Kết luận và Kế hoạch Hoàn thiện (Tuần 6)}
+
+Nhóm đã hoàn tất đầy đủ quá trình tự cài đặt, huấn luyện và kiểm chứng thực nghiệm cho cả hai kiến trúc: Seq2seq BiLSTM + Bahdanau (21,28 BLEU) và Transformer thu gọn đạt \textbf{26,93 $\pm$ 0,05 BLEU} (Greedy) và \textbf{27,96 $\pm$ 0,06 BLEU} (Beam4) qua 3 seed (42, 123, 999), kèm hai thí nghiệm Ablation Study, phân tích 20 câu/5 khoảng độ dài trên tập \texttt{tst2013} và bộ heatmap Cross-Attention đối chiếu 1--1 với Seq2seq. Công việc còn lại trước hạn chót chủ yếu là hoàn thiện trình bày: biên dịch PDF báo cáo ACL, chuẩn bị slide thuyết trình và diễn tập demo trực tiếp.
+
+\section*{Hạn chế (Limitations)}
+\begin{itemize}
+    \item Trong khi Transformer đã được đánh giá ổn định trên 3 seed (42, 123, 999), mô hình cơ sở Seq2seq hiện mới báo cáo trên Seed 42 (huấn luyện trên Tesla T4 trong khi Transformer huấn luyện trên RTX 4050 Laptop 6GB với chính sách lọc $\le 128$ token giữ $99,74\%$ dữ liệu).
+    \item Thuật toán Beam Search hiện tại chưa tích hợp \textit{repetition penalty} hoặc \textit{no-repeat n-gram blocking}, dẫn tới nguy cơ lặp từ ở một số câu chứa tiếng lóng/OOV.
+\end{itemize}
+
+\bibliographystyle{acl_natbib}
+\bibliography{references}
+
+\end{document}
