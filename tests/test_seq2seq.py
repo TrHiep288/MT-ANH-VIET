@@ -260,7 +260,7 @@ def test_unsupported_or_incomplete_checkpoints_are_rejected(untrained_checkpoint
     elif change == "state":
         checkpoint.pop("model_state_dict")
     elif change == "strategy":
-        checkpoint["config"]["decoding"]["strategy"] = "beam"
+        checkpoint["config"]["decoding"]["strategy"] = "sampling"
     elif change == "precision":
         checkpoint["config"]["decoding"]["precision"] = "float16"
     else:
@@ -578,3 +578,72 @@ def test_predict_seq2seq_cli_supports_config_metrics_and_rejects_conflicts(untra
             "--decoding", "greedy",
             "--device", "cpu",
         ])
+
+
+def test_decode_batch_predictor_and_configs_support_beam2_and_beam6(untrained_checkpoint, source_batch, tmp_path, monkeypatch):
+    data, tokenizer, model, checkpoint, path = untrained_checkpoint
+    for k in (2, 6):
+        seq_cfg = read_json(ROOT / f"configs/seq2seq_beam{k}.json")
+        tr_cfg = read_json(ROOT / f"configs/transformer_beam{k}.json")
+        assert seq_cfg["decoding"]["strategy"] == f"beam{k}"
+        assert seq_cfg["decoding"]["beam_size"] == k
+        assert seq_cfg["decoding"]["max_new_tokens"] == 150
+        assert tr_cfg["decoding"] == f"beam{k}"
+        assert tr_cfg["beam_size"] == k
+
+    rules = [
+        {(): {7: 0.0}, (7,): {EOS: 0.0}},
+        {(): {5: 0.0}, (5,): {EOS: 0.0}},
+        {(): {EOS: 0.0}},
+    ]
+    for strat, k in (("beam2", 2), ("beam6", 6), ("beam", 6)):
+        texts, res = decode_batch(BranchingModel(rules), tokenizer, *source_batch, strategy=strat, beam_size=k, max_new_tokens=4)
+        assert len(texts) == 3 and res.token_ids.size(0) == 3
+
+    with pytest.raises(ValueError, match="beam_size=6"):
+        decode_batch(model, tokenizer, *source_batch, strategy="beam6", beam_size=4)
+
+    ckpt6 = copy.deepcopy(checkpoint)
+    ckpt6["config"]["decoding"] = read_json(ROOT / "configs/seq2seq_beam6.json")["decoding"]
+    ckpt6["config"]["decoding"]["max_new_tokens"] = 4
+    ckpt6_path = path.with_name("untrained_beam6.pt")
+    torch.save(ckpt6, ckpt6_path)
+
+    predictor = Seq2SeqPredictor.from_checkpoint(ckpt6_path, data, device="cpu")
+    assert predictor.strategy == "beam6" and predictor.beam_size == 6
+    assert predictor.translate("a b", strategy="beam2")["beam_size"] == 2
+
+    write_lines(data / "processed/dev.en", ["a b"])
+    write_lines(data / "processed/dev.vi", ["b a"])
+    write_lines(data / "processed/dev.ids", ["1"])
+    manifest = {
+        "files": {
+            "processed/dev.en": sha256(data / "processed/dev.en"),
+            "processed/dev.vi": sha256(data / "processed/dev.vi"),
+            "processed/dev.ids": sha256(data / "processed/dev.ids"),
+        }
+    }
+    write_json(data / "manifest.json", manifest)
+    metadata = read_json(data / "bpe/metadata.json")
+    metadata["data_manifest_sha256"] = sha256(data / "manifest.json")
+    write_json(data / "bpe/metadata.json", metadata)
+    raw = torch.load(ckpt6_path, map_location="cpu", weights_only=True)
+    raw["data_manifest_sha256"] = metadata["data_manifest_sha256"]
+    raw["tokenizer_metadata_sha256"] = sha256(data / "bpe/metadata.json")
+    torch.save(raw, ckpt6_path)
+
+    monkeypatch.setattr(predict_seq2seq, "_synchronize", lambda dev: None)
+    out_path = tmp_path / "beam6.txt"
+    metrics_path = tmp_path / "beam6_metrics.json"
+    predict_seq2seq.main([
+        "--checkpoint", str(ckpt6_path),
+        "--data-dir", str(data),
+        "--split", "dev",
+        "--decoding", "beam6",
+        "--output", str(out_path),
+        "--metrics-output", str(metrics_path),
+        "--device", "cpu",
+        "--quiet",
+    ])
+    metrics = read_json(metrics_path)
+    assert metrics["decoding"] == "beam6" and metrics["beam_size"] == 6 and metrics["precision"] == "float32"

@@ -17,6 +17,7 @@ os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
 import argparse
+import itertools
 import json
 import math
 import os
@@ -74,6 +75,35 @@ class WarmupLRScheduler:
         return self.factor * (self.d_model ** (-0.5) * min(step ** (-0.5), step * (self.warmup_steps ** (-1.5))))
 
 
+def _decode_transformer_batch(
+    model: Transformer,
+    src: torch.Tensor,
+    src_mask: torch.Tensor,
+    decoding: str,
+    beam_size: int,
+    max_len: int,
+    alpha: float,
+) -> torch.Tensor:
+    """Chạy giải mã Greedy hoặc Beam Search trên một batch."""
+    if decoding == "beam_search" or decoding.startswith("beam"):
+        return model.generate_beam_search(
+            src=src,
+            src_padding_mask=src_mask,
+            beam_size=beam_size,
+            max_len=max_len,
+            alpha=alpha,
+            bos_id=BOS,
+            eos_id=EOS,
+        )
+    return model.generate_greedy(
+        src=src,
+        src_padding_mask=src_mask,
+        max_len=max_len,
+        bos_id=BOS,
+        eos_id=EOS,
+    )
+
+
 def generate_translations(
     model: Transformer,
     dataloader: DataLoader,
@@ -84,54 +114,59 @@ def generate_translations(
     beam_size: int = 4,
     alpha: float = 0.6,
     use_amp: Optional[bool] = None,
+    warmup: bool = True,
 ) -> Tuple[List[str], float]:
-    """Sinh bản dịch bằng Greedy decoding hoặc Beam search decoding và đo tổng thời gian giải mã.
+    """Sinh bản dịch bằng Greedy hoặc Beam Search và đo tổng thời gian giải mã.
 
     use_amp=None giữ hành vi cũ (bật autocast FP16 khi chạy CUDA); truyền False để giải mã
     FP32, giúp đo tốc độ cùng chế độ precision với Seq2seq.
+    warmup=True chạy 1 câu khởi động trên CUDA trước khi bấm giờ (đồng nhất với Seq2seq).
     """
     model.eval()
     translations: List[Tuple[int, str]] = []
 
-    if device.type == "cuda":
-        torch.cuda.synchronize()
-    start_time = time.perf_counter()
+    it = iter(dataloader)
+    first_batch = next(it, None)
+    if first_batch is None:
+        return [], 0.0
+
+    amp_enabled = (device.type == "cuda") if use_amp is None else (use_amp and device.type == "cuda")
+    ctx_factory = (lambda: torch.amp.autocast("cuda")) if amp_enabled else torch.no_grad
 
     with torch.no_grad():
-        for batch in dataloader:
+        if warmup and device.type == "cuda":
+            with ctx_factory():
+                _decode_transformer_batch(
+                    model,
+                    first_batch["src"][:1].to(device),
+                    first_batch["src_padding_mask"][:1].to(device),
+                    decoding,
+                    beam_size,
+                    min(8, max_len),
+                    alpha,
+                )
+
+        if device.type == "cuda":
+            torch.cuda.synchronize()
+        start_time = time.perf_counter()
+
+        for batch in itertools.chain([first_batch], it):
             src = batch["src"].to(device)
             src_mask = batch["src_padding_mask"].to(device)
             batch_ids = batch["ids"].tolist()
 
-            amp_enabled = (device.type == "cuda") if use_amp is None else (use_amp and device.type == "cuda")
-            ctx = torch.amp.autocast("cuda") if amp_enabled else torch.no_grad()
-            with ctx:
-                if decoding in ("beam", "beam4", "beam_search"):
-                    generated_ids = model.generate_beam_search(
-                        src=src,
-                        src_padding_mask=src_mask,
-                        beam_size=beam_size,
-                        max_len=max_len,
-                        alpha=alpha,
-                        bos_id=BOS,
-                        eos_id=EOS,
-                    )
-                else:
-                    generated_ids = model.generate_greedy(
-                        src=src,
-                        src_padding_mask=src_mask,
-                        max_len=max_len,
-                        bos_id=BOS,
-                        eos_id=EOS,
-                    )
+            with ctx_factory():
+                generated_ids = _decode_transformer_batch(
+                    model, src, src_mask, decoding, beam_size, max_len, alpha
+                )
 
             for item_id, token_ids in zip(batch_ids, generated_ids.cpu().tolist()):
                 text = tokenizer.decode(token_ids)
                 translations.append((item_id, text))
 
-    if device.type == "cuda":
-        torch.cuda.synchronize()
-    elapsed_time = time.perf_counter() - start_time
+        if device.type == "cuda":
+            torch.cuda.synchronize()
+        elapsed_time = time.perf_counter() - start_time
 
     # Sắp xếp đúng theo thứ tự dòng ID gốc để khớp với tệp tham chiếu reference
     translations.sort(key=lambda x: x[0])
@@ -262,7 +297,7 @@ def main():
     parser.add_argument("--checkpoint-dir", type=Path, default=ROOT / "checkpoints")
     parser.add_argument("--results-dir", type=Path, default=ROOT / "results")
     parser.add_argument("--tensorboard-dir", type=Path, default=None, help="Directory for TensorBoard logs")
-    parser.add_argument("--decoding", type=str, default=None, choices=["greedy", "beam", "beam4"], help="Decoding strategy")
+    parser.add_argument("--decoding", type=str, default=None, choices=["greedy", "beam", "beam2", "beam4", "beam6"], help="Decoding strategy")
     parser.add_argument("--beam-size", type=int, default=4, help="Beam size for beam search")
     parser.add_argument("--length-penalty", type=float, default=0.6, help="Length penalty factor for beam search")
     parser.add_argument("--run-name", type=str, default=None, help="Tên tiền tố lưu checkpoint/kết quả (mặc định lấy theo tên file config)")

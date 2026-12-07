@@ -45,7 +45,7 @@ model = Transformer(
     share_embeddings=config.get("share_embeddings", True),
 ).to(device)
 
-checkpoint = torch.load(checkpoint_path, map_location=device)
+checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
 model.load_state_dict(checkpoint["model_state_dict"])
 model.eval()
 print("Mô hình đã sẵn sàng cho Demo!\n")
@@ -151,9 +151,7 @@ demo = gr.Interface(
         ["Artificial intelligence will change the world in the future .", "Beam Search (k=4)"],
         ["Although I often wondered about the outside world , I thought I would spend my entire life in North Korea .", "Beam Search (k=4)"],
     ],
-    theme=gr.themes.Soft(),
 )
 
 if __name__ == "__main__":
-    demo.launch(server_name="127.0.0.1", server_port=7860, share=False)
-
+    demo.launch(server_name="127.0.0.1", server_port=7860, share=False, theme=gr.themes.Soft())

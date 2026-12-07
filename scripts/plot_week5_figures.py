@@ -4,10 +4,13 @@
 2. `reports/figures/attention_heatmap_sample.png`: Bản đồ nhiệt Cross-Attention (4 heads trung bình tại tầng Decoder cuối).
 """
 
+import argparse
 import json
+import math
 import os
 import sys
 from pathlib import Path
+from typing import Dict, Optional, Sequence
 
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -18,7 +21,8 @@ import numpy as np
 import torch
 from matplotlib.figure import Figure
 
-from src.data import ROOT, read_json
+from scripts.plot_week4_figures import load_history, load_score, resolve_existing_path
+from src.data import ROOT, read_json, read_lines
 from src.models import Transformer
 from src.tokenizer import EOS, SharedTokenizer
 
@@ -127,49 +131,89 @@ def render_attention_heatmap(
     return fig
 
 
+def strip_eos_attention(
+    source_tokens: Sequence[str],
+    target_tokens: Sequence[str],
+    attention,
+    *,
+    eos_token: str = "<eos>",
+) -> tuple[list[str], list[str], np.ndarray]:
+    """Ẩn token <eos> ở cả trục nguồn và trục đích mà không chuẩn hóa lại trọng số."""
+    src_labels = list(source_tokens)
+    tgt_labels = list(target_tokens)
+    if hasattr(attention, "detach"):
+        attention = attention.detach().cpu().numpy()
+    matrix = np.asarray(attention, dtype=np.float32)
+
+    if src_labels and src_labels[-1] == eos_token and matrix.shape[1] == len(src_labels):
+        src_labels = src_labels[:-1]
+        matrix = matrix[:, :-1]
+    if tgt_labels and tgt_labels[-1] == eos_token and matrix.shape[0] == len(tgt_labels):
+        tgt_labels = tgt_labels[:-1]
+        matrix = matrix[:-1, :]
+    return src_labels, tgt_labels, matrix
+
+
 def plot_length_bleu(stats_path: Path, out_path: Path):
     stats = json.loads(stats_path.read_text(encoding="utf-8"))
     rows = stats["by_length_5tier"]
 
     labels = [f"{r['bucket']}\n(n={r['count']})" for r in rows]
-    has_seq2seq = "Seq2seq LSTM + Attention" in rows[0]["models"]
-    seq2seq_scores = [r["models"]["Seq2seq LSTM + Attention"]["bleu"] for r in rows] if has_seq2seq else None
-    greedy_scores = [r["models"]["Transformer (Greedy)"]["bleu"] for r in rows]
-    beam_scores = [r["models"]["Transformer (Beam k=4)"]["bleu"] for r in rows]
+    present_models = rows[0]["models"]
+    series_specs = [
+        ("Seq2seq LSTM + Attention", "Seq2seq Greedy", "#f39c12", False),
+        ("Seq2seq (Beam k=4)", "Seq2seq Beam4", "#e67e22", False),
+        ("Transformer (Greedy)", "Transformer Greedy", "#4a90e2", False),
+        ("Transformer (Beam k=4)", "Transformer Beam4", "#2ecc71", True),
+    ]
+    active_series = [spec for spec in series_specs if spec[0] in present_models]
+    if not active_series:
+        raise ValueError(f"Không tìm thấy dữ liệu mô hình hợp lệ trong {stats_path}")
 
     plt.rcParams["font.sans-serif"] = ["Segoe UI", "Arial", "DejaVu Sans", "sans-serif"]
     plt.rcParams["axes.unicode_minus"] = False
 
     x = np.arange(len(labels))
-    fig, ax = plt.subplots(figsize=(9.2, 4.8))
+    fig, ax = plt.subplots(figsize=(9.8, 5.0))
+    n_series = len(active_series)
+    width = 0.80 / n_series
+    all_bars = []
+    all_values = []
 
-    if has_seq2seq:
-        width = 0.26
-        bars0 = ax.bar(x - width, seq2seq_scores, width, label="Seq2seq BiLSTM + Bahdanau (Hoàng)", color="#e67e22", edgecolor="black", linewidth=0.8)
-        bars1 = ax.bar(x, greedy_scores, width, label="Transformer Greedy (Hiệp)", color="#4a90e2", edgecolor="black", linewidth=0.8)
-        bars2 = ax.bar(x + width, beam_scores, width, label="Transformer Beam Search k=4 (Hiệp)", color="#2ecc71", edgecolor="black", linewidth=0.8)
-        all_bars = [(bars0, False), (bars1, False), (bars2, True)]
-        ax.set_ylim(16.0, 31.5)
-        ax.set_title("So sánh BLEU theo độ dài câu nguồn: Seq2seq LSTM vs Transformer (tst2013)", fontsize=12, fontweight="bold", pad=12)
-    else:
-        width = 0.36
-        bars1 = ax.bar(x - width / 2, greedy_scores, width, label="Transformer (Greedy)", color="#4a90e2", edgecolor="black", linewidth=0.9)
-        bars2 = ax.bar(x + width / 2, beam_scores, width, label="Transformer (Beam Search k=4)", color="#2ecc71", edgecolor="black", linewidth=0.9)
-        all_bars = [(bars1, False), (bars2, True)]
-        ax.set_ylim(24.0, 30.5)
-        ax.set_title("Hiệu năng dịch máy theo độ dài câu nguồn: Greedy vs Beam Search (k=4)", fontsize=12, fontweight="bold", pad=12)
+    for idx, (key, display_name, color, is_bold) in enumerate(active_series):
+        offset = (idx - (n_series - 1) / 2.0) * width
+        values = [float(r["models"][key]["bleu"]) for r in rows]
+        all_values.extend(values)
+        bars = ax.bar(x + offset, values, width, label=display_name, color=color, edgecolor="black", linewidth=0.8)
+        all_bars.append((bars, is_bold))
 
+    ax.set_ylim(max(0.0, math.floor(min(all_values) - 2.5)), math.ceil(max(all_values) + 3.0))
+    title = (
+        "So sánh BLEU theo độ dài câu nguồn: Seq2seq LSTM vs Transformer (tst2013)"
+        if n_series >= 3
+        else "Hiệu năng dịch máy theo độ dài câu nguồn: Greedy vs Beam Search (k=4)"
+    )
+    ax.set_title(title, fontsize=12, fontweight="bold", pad=12)
     ax.set_ylabel("SacreBLEU (tst2013)", fontsize=11, fontweight="bold")
     ax.set_xlabel("Độ dài câu nguồn (số từ)", fontsize=11, fontweight="bold")
     ax.set_xticks(x)
     ax.set_xticklabels(labels, fontsize=9.5)
     ax.grid(axis="y", linestyle="--", alpha=0.5)
-    ax.legend(frameon=True, fontsize=9.5, loc="upper right")
+    ax.legend(frameon=True, fontsize=9.2, ncol=2 if n_series > 2 else 1, loc="upper right")
 
+    label_fontsize = 7.0 if n_series >= 4 else 7.8
     for bars, is_bold in all_bars:
         for bar in bars:
             h = bar.get_height()
-            ax.text(bar.get_x() + bar.get_width() / 2, h + 0.18, f"{h:.2f}", ha="center", va="bottom", fontsize=7.8, fontweight="bold" if is_bold else "normal")
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                h + 0.18,
+                f"{h:.2f}",
+                ha="center",
+                va="bottom",
+                fontsize=label_fontsize,
+                fontweight="bold" if is_bold else "normal",
+            )
 
     plt.tight_layout()
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -178,7 +222,18 @@ def plot_length_bleu(stats_path: Path, out_path: Path):
     print(f"-> Đã tạo {out_path}")
 
 
-def plot_attention_sample(checkpoint_path: Path, config_path: Path, data_dir: Path, out_path: Path, sample_en: str = None, title_suffix: str = ""):
+def plot_attention_sample(
+    checkpoint_path: Path,
+    config_path: Path,
+    data_dir: Path,
+    out_path: Path,
+    sample_en: Optional[str] = None,
+    title_suffix: str = "",
+    *,
+    max_len: int = 150,
+    hide_eos: bool = True,
+    expected_translation: Optional[str] = None,
+):
     if not checkpoint_path.exists():
         print("Bỏ qua attention heatmap vì thiếu checkpoint.")
         return
@@ -199,7 +254,7 @@ def plot_attention_sample(checkpoint_path: Path, config_path: Path, data_dir: Pa
         share_embeddings=config.get("share_embeddings", True),
     ).to(device)
 
-    ckpt = torch.load(checkpoint_path, map_location=device)
+    ckpt = torch.load(checkpoint_path, map_location=device, weights_only=False)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
     ckpt_epoch = ckpt.get("epoch", "?")
@@ -211,7 +266,13 @@ def plot_attention_sample(checkpoint_path: Path, config_path: Path, data_dir: Pa
     src_mask = torch.zeros_like(src_tensor, dtype=torch.bool, device=device)
 
     with torch.no_grad():
-        generated_ids = model.generate_beam_search(src=src_tensor, src_padding_mask=src_mask, beam_size=4, max_len=100, alpha=0.6)
+        generated_ids = model.generate_beam_search(
+            src=src_tensor,
+            src_padding_mask=src_mask,
+            beam_size=4,
+            max_len=max_len,
+            alpha=0.6,
+        )
         raw_out_ids = generated_ids[0].tolist()
         if EOS in raw_out_ids:
             raw_out_ids = raw_out_ids[: raw_out_ids.index(EOS) + 1]
@@ -223,6 +284,11 @@ def plot_attention_sample(checkpoint_path: Path, config_path: Path, data_dir: Pa
         cross_attns = model.get_cross_attention_weights(src=src_tensor, tgt_in=tgt_in, src_padding_mask=src_mask)
 
     vi_text = tokenizer.decode(raw_out_ids)
+    if expected_translation is not None and vi_text != expected_translation:
+        raise RuntimeError(
+            f"Bản dịch vẽ heatmap không khớp kết quả đã chấm: {vi_text!r} != {expected_translation!r}"
+        )
+
     print(f"[Attention Sample{title_suffix} | Checkpoint Epoch {ckpt_epoch}]")
     print(f"  EN: {sample_en}")
     print(f"  VI: {vi_text}")
@@ -230,6 +296,8 @@ def plot_attention_sample(checkpoint_path: Path, config_path: Path, data_dir: Pa
     attn_matrix = cross_attns[-1][0].mean(dim=0).numpy()
     src_labels = [tokenizer.tokens[i] for i in src_ids]
     tgt_labels = [tokenizer.tokens[i] for i in tgt_out[0].tolist()]
+    if hide_eos:
+        src_labels, tgt_labels, attn_matrix = strip_eos_attention(src_labels, tgt_labels, attn_matrix)
 
     fig = render_attention_heatmap(
         source_tokens=src_labels,
@@ -243,25 +311,26 @@ def plot_attention_sample(checkpoint_path: Path, config_path: Path, data_dir: Pa
     print(f"-> Đã tạo {out_path}")
 
 
-def plot_ablation_comparison(out_path: Path):
-    """Vẽ biểu đồ cột so sánh kết quả Ablation Study trên tập Test (tst2013)."""
+def plot_ablation_comparison(scores_dir: Path, out_path: Path):
+    """Vẽ biểu đồ cột so sánh kết quả Ablation Study trên tập Test (tst2013) từ JSON thật."""
     plt.rcParams["font.sans-serif"] = ["Segoe UI", "Arial", "DejaVu Sans", "sans-serif"]
     plt.rcParams["axes.unicode_minus"] = False
 
-    labels = [
-        "Transformer chuẩn\n(h=4, Warm-up 4000, Beam4)",
-        "Transformer chuẩn\n(h=4, Warm-up 4000, Greedy)",
-        "Ablation: Giảm Head\n(h=2, Warm-up 4000, Greedy)",
-        "Ablation: Bỏ Warm-up\n(h=4, warmup=1, Greedy)",
+    entries = [
+        ("Transformer chuẩn\n(h=4, Warm-up 4000, Beam4)", scores_dir / "transformer-42-beam4.test.json", "#2ecc71"),
+        ("Transformer chuẩn\n(h=4, Warm-up 4000, Greedy)", scores_dir / "transformer-42.test.json", "#4a90e2"),
+        ("Ablation: Giảm Head\n(h=2, Warm-up 4000, Greedy)", scores_dir / "transformer_h2-42.test.json", "#f39c12"),
+        ("Ablation: Bỏ Warm-up\n(h=4, warmup=1, Greedy)", scores_dir / "transformer_no_warmup-42.test.json", "#e74c3c"),
     ]
-    scores = [27.94, 26.97, 26.65, 1.96]
-    colors = ["#2ecc71", "#4a90e2", "#f39c12", "#e74c3c"]
+    labels = [label for label, _, _ in entries]
+    scores = [load_score(path) for _, path, _ in entries]
+    colors = [color for _, _, color in entries]
 
     fig, ax = plt.subplots(figsize=(8.5, 4.6))
     bars = ax.bar(labels, scores, width=0.52, color=colors, edgecolor="black", linewidth=1.0)
     ax.set_ylabel("SacreBLEU trên tập Test (tst2013)", fontsize=11, fontweight="bold")
     ax.set_title("Nghiên cứu Ablation Study: Ảnh hưởng của Warm-up, Số Head và Beam Search", fontsize=12, fontweight="bold", pad=12)
-    ax.set_ylim(0, 31.5)
+    ax.set_ylim(0, math.ceil(max(scores) + 3.5))
     ax.grid(axis="y", linestyle="--", alpha=0.5)
     plt.xticks(fontsize=9)
 
@@ -276,52 +345,157 @@ def plot_ablation_comparison(out_path: Path):
     print(f"-> Đã tạo {out_path}")
 
 
-def plot_seq2seq_vs_transformer_dev_bleu(history_path: Path, out_path: Path):
-    """Vẽ biểu đồ đối chiếu tiến trình Dev SacreBLEU giữa Seq2seq LSTM (Hoàng) và Transformer (Hiệp)."""
-    if not history_path.exists():
-        return
-    seq_hist = json.loads(history_path.read_text(encoding="utf-8"))
-    seq_epochs = [r["epoch"] for r in seq_hist]
-    seq_bleus = [r["dev_bleu"] for r in seq_hist]
+def plot_seq2seq_vs_transformer_dev_bleu(seq_history_path: Path, tr_history_path: Path, out_path: Path):
+    """Vẽ biểu đồ đối chiếu tiến trình Dev SacreBLEU từ hai file history.json thật."""
+    seq_hist = load_history(seq_history_path)
+    tr_hist = load_history(tr_history_path)
 
-    tr_epochs = list(range(1, 13))
-    tr_bleus = [2.77, 13.51, 18.76, 20.48, 21.66, 22.52, 22.59, 23.43, 23.70, 23.93, 23.68, 24.24]
+    seq_epochs = [int(r["epoch"]) for r in seq_hist]
+    seq_bleus = [float(r["dev_bleu"]) for r in seq_hist]
+    seq_best = max(seq_hist, key=lambda r: float(r["dev_bleu"]))
+
+    tr_epochs = [int(r["epoch"]) for r in tr_hist]
+    tr_bleus = [float(r["dev_bleu"]) for r in tr_hist]
+    tr_best = max(tr_hist, key=lambda r: float(r["dev_bleu"]))
 
     plt.rcParams["font.sans-serif"] = ["Segoe UI", "Arial", "DejaVu Sans", "sans-serif"]
     plt.rcParams["axes.unicode_minus"] = False
 
     fig, ax = plt.subplots(figsize=(8.2, 4.6))
-    ax.plot(tr_epochs, tr_bleus, marker="o", linewidth=2.3, color="#1f77b4", label="Transformer (Hiệp, Best Ep 12: 24.24 BLEU)")
-    ax.plot(seq_epochs, seq_bleus, marker="s", linewidth=2.2, color="#e67e22", linestyle="--", label="Seq2seq BiLSTM + Bahdanau (Hoàng, Best Ep 14: 19.36 BLEU)")
+    ax.plot(
+        tr_epochs,
+        tr_bleus,
+        marker="o",
+        linewidth=2.3,
+        color="#1f77b4",
+        label=f"Transformer (Best Ep {int(tr_best['epoch'])}: {float(tr_best['dev_bleu']):.2f} BLEU)",
+    )
+    ax.plot(
+        seq_epochs,
+        seq_bleus,
+        marker="s",
+        linewidth=2.2,
+        color="#e67e22",
+        linestyle="--",
+        label=f"Seq2seq BiLSTM + Bahdanau (Best Ep {int(seq_best['epoch'])}: {float(seq_best['dev_bleu']):.2f} BLEU)",
+    )
 
-    ax.scatter([12], [24.24], color="#1f77b4", s=90, zorder=5)
-    ax.scatter([14], [19.3612], color="#e67e22", s=90, zorder=5)
+    ax.scatter([int(tr_best["epoch"])], [float(tr_best["dev_bleu"])], color="#1f77b4", s=90, zorder=5)
+    ax.scatter([int(seq_best["epoch"])], [float(seq_best["dev_bleu"])], color="#e67e22", s=90, zorder=5)
     ax.set_xlabel("Epoch", fontsize=11, fontweight="bold")
     ax.set_ylabel("Dev SacreBLEU (tst2012, Greedy)", fontsize=11, fontweight="bold")
     ax.set_title("Tiến trình hội tụ Dev BLEU: Transformer vs Seq2seq BiLSTM + Bahdanau", fontsize=12, fontweight="bold", pad=12)
-    ax.set_xticks(range(1, max(seq_epochs) + 1))
+    ax.set_xticks(range(1, max(max(seq_epochs), max(tr_epochs)) + 1))
     ax.grid(True, linestyle="--", alpha=0.5)
     ax.legend(frameon=True, fontsize=9.5, loc="lower right")
     plt.tight_layout()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(out_path, dpi=300)
     plt.close()
     print(f"-> Đã tạo {out_path}")
 
 
-if __name__ == "__main__":
+def plot_beam_sweep(
+    series_paths: Dict[str, Dict[int, Path]],
+    out_path: Path,
+    *,
+    split_label: str = "Dev (tst2012)",
+) -> None:
+    """Vẽ biểu đồ Ablation độ rộng chùm tia k ∈ {1 (Greedy), 2, 4, 6} cho 2 mô hình từ JSON."""
+    plt.rcParams["font.sans-serif"] = ["Segoe UI", "Arial", "DejaVu Sans", "sans-serif"]
+    plt.rcParams["axes.unicode_minus"] = False
+
+    colors = {"Seq2seq BiLSTM + Bahdanau": "#e67e22", "Transformer thu gọn": "#1f77b4"}
+    markers = {"Seq2seq BiLSTM + Bahdanau": "s", "Transformer thu gọn": "o"}
+
+    fig, ax = plt.subplots(figsize=(7.6, 4.5))
+    all_ks = set()
+    for name, k_map in series_paths.items():
+        if not k_map:
+            continue
+        ks = sorted(k_map.keys())
+        all_ks.update(ks)
+        bleus = [load_score(k_map[k]) for k in ks]
+        ax.plot(
+            ks,
+            bleus,
+            marker=markers.get(name, "o"),
+            linewidth=2.2,
+            color=colors.get(name),
+            label=name,
+        )
+        for k, b in zip(ks, bleus):
+            ax.annotate(f"{b:.2f}", (k, b), textcoords="offset points", xytext=(0, 7), ha="center", fontsize=8.5)
+
+    if not all_ks:
+        plt.close(fig)
+        raise ValueError("Chưa có dữ liệu beam sweep để vẽ biểu đồ")
+
+    sorted_ks = sorted(all_ks)
+    ax.set_xticks(sorted_ks)
+    ax.set_xticklabels(["Greedy" if k == 1 else f"Beam {k}" for k in sorted_ks], fontsize=9.5)
+    ax.set_xlabel("Chiến lược giải mã", fontsize=11, fontweight="bold")
+    ax.set_ylabel(f"SacreBLEU ({split_label})", fontsize=11, fontweight="bold")
+    ax.set_title("Ablation Beam Size: Ảnh hưởng của k = 2, 4, 6 so với Greedy", fontsize=12, fontweight="bold", pad=12)
+    ax.grid(True, linestyle="--", alpha=0.5)
+    ax.legend(frameon=True, fontsize=9.5, loc="lower right")
+    plt.tight_layout()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(out_path, dpi=300)
+    plt.close(fig)
+    print(f"-> Đã tạo {out_path}")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify-predictions", action="store_true", help="Kiểm tra khớp từng chữ với file dự đoán test đã chấm")
+    parser.add_argument("--show-eos", action="store_true", help="Giữ token <eos> trên heatmap thay vì ẩn cho khớp Seq2seq")
+    args = parser.parse_args(argv)
+
     plot_length_bleu(ROOT / "reports/error_analysis_stats.json", ROOT / "reports/figures/length_bleu.png")
-    plot_ablation_comparison(ROOT / "reports/figures/ablation_comparison.png")
-    plot_seq2seq_vs_transformer_dev_bleu(ROOT / "reports/seq2seq_b16_seed42/history.json", ROOT / "reports/figures/seq2seq_vs_transformer_bleu.png")
+    plot_ablation_comparison(ROOT / "reports/transformer_seed42/scores", ROOT / "reports/figures/ablation_comparison.png")
+    plot_seq2seq_vs_transformer_dev_bleu(
+        ROOT / "reports/seq2seq_b16_seed42/history.json",
+        ROOT / "reports/transformer_seed42/history.json",
+        ROOT / "reports/figures/seq2seq_vs_transformer_bleu.png",
+    )
+
+    sweep_candidates = {
+        "Seq2seq BiLSTM + Bahdanau": {
+            1: ROOT / "reports/seq2seq_b16_seed42/dev_score.json",
+            2: ROOT / "reports/seq2seq_b16_seed42/dev_beam2_score.json",
+            4: resolve_existing_path(ROOT / "reports/seq2seq_b16_seed42/dev_beam4_score.json", ROOT / "runs/seq2seq_b16_seed42/dev_beam4_score.json"),
+            6: ROOT / "reports/seq2seq_b16_seed42/dev_beam6_score.json",
+        },
+        "Transformer thu gọn": {
+            1: ROOT / "reports/transformer_seed42/scores/transformer-42.dev.json",
+            2: ROOT / "reports/transformer_seed42/scores/transformer-42-beam2.dev.json",
+            4: ROOT / "reports/transformer_seed42/scores/transformer-42-beam4.dev.json",
+            6: ROOT / "reports/transformer_seed42/scores/transformer-42-beam6.dev.json",
+        },
+    }
+    sweep_ready = {
+        name: {k: p for k, p in k_map.items() if p is not None and p.is_file()}
+        for name, k_map in sweep_candidates.items()
+    }
+    if all(2 in m and 6 in m for m in sweep_ready.values()):
+        plot_beam_sweep(sweep_ready, ROOT / "reports/figures/beam_sweep.png")
+    else:
+        print("-> Bỏ qua beam_sweep.png (chờ dữ liệu chạy k=2, 6 ở Chặng 3).")
+
+    hide_eos = not args.show_eos
     plot_attention_sample(
         ROOT / "checkpoints/transformer-42.pt",
         ROOT / "configs/transformer.json",
         ROOT / "data",
         ROOT / "reports/figures/attention_heatmap_sample.png",
+        hide_eos=hide_eos,
     )
-    # Vẽ đối chiếu 1-1 trên đúng 3 câu test #141, #319, #571 giống Seq2seq của Hoàng
-    from src.data import read_lines
     test_en_lines = read_lines(ROOT / "data/processed/test.en")
+    beam_preds_path = ROOT / "results/transformer-42-beam4.test.txt"
+    beam_preds = read_lines(beam_preds_path) if args.verify_predictions and beam_preds_path.is_file() else None
     for line_no in (571, 141, 319):
+        expected = beam_preds[line_no - 1] if beam_preds is not None else None
         plot_attention_sample(
             ROOT / "checkpoints/transformer-42.pt",
             ROOT / "configs/transformer.json",
@@ -329,4 +503,10 @@ if __name__ == "__main__":
             ROOT / f"reports/figures/transformer_attention_{line_no:04d}.png",
             sample_en=test_en_lines[line_no - 1],
             title_suffix=f" - Câu Test #{line_no}",
+            hide_eos=hide_eos,
+            expected_translation=expected,
         )
+
+
+if __name__ == "__main__":
+    main()

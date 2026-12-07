@@ -233,3 +233,81 @@ def test_warmup_scheduler_peaks_at_warmup_steps():
     rate = scheduler.step()
     assert optimizer.param_groups[0]["lr"] == pytest.approx(rate)
     assert scheduler.step_num == 1
+
+
+def test_beam_size_one_matches_greedy_at_max_len_limit():
+    model = _tiny_model()
+    with torch.no_grad():
+        model.generator.bias[EOS] = -100.0  # ép chạy hết giới hạn max_len=4
+
+    src = torch.tensor([[5, 6, 7, EOS], [8, 9, EOS, PAD]])
+    mask = src.eq(PAD)
+    greedy = model.generate_greedy(src, src_padding_mask=mask, max_len=4)
+    beam1 = model.generate_beam_search(src, src_padding_mask=mask, beam_size=1, max_len=4)
+    beam2 = model.generate_beam_search(src, src_padding_mask=mask, beam_size=2, max_len=4)
+
+    assert greedy.shape == (2, 5)
+    assert torch.equal(greedy, beam1)
+    assert beam2.shape == (2, 5)
+
+
+@pytest.mark.parametrize("beam_size", [2, 4, 6])
+def test_beam_search_supports_ablation_beam_sizes(beam_size):
+    model = _tiny_model()
+    src = torch.tensor([[5, 6, 7, EOS], [8, 9, EOS, PAD]])
+    out = model.generate_beam_search(src, src_padding_mask=src.eq(PAD), beam_size=beam_size, max_len=8)
+    assert out.dim() == 2 and out.size(0) == 2
+    assert out[:, 0].tolist() == [BOS, BOS]
+    for seq in out.tolist():
+        body = seq[1:]
+        end = body.index(EOS) if EOS in body else len(body)
+        assert PAD not in body[:end] and BOS not in body
+
+
+def test_generate_translations_handles_empty_and_single_pass_iterable():
+    from src.train import generate_translations
+
+    class DummyTokenizer:
+        def decode(self, ids):
+            return " ".join(str(i) for i in ids if i not in (PAD, BOS, EOS))
+
+    model = _tiny_model()
+    empty_hyps, empty_sec = generate_translations(model, [], DummyTokenizer(), torch.device("cpu"))
+    assert empty_hyps == [] and empty_sec == 0.0
+
+    batches = (
+        {
+            "ids": torch.tensor([1, 0]),
+            "src": torch.tensor([[5, 6, EOS], [7, EOS, PAD]]),
+            "src_padding_mask": torch.tensor([[False, False, False], [False, False, True]]),
+        }
+        for _ in range(1)
+    )
+    hyps, sec = generate_translations(
+        model,
+        batches,
+        DummyTokenizer(),
+        torch.device("cpu"),
+        max_len=6,
+        decoding="beam6",
+        beam_size=6,
+        use_amp=False,
+        warmup=True,
+    )
+    assert len(hyps) == 2 and sec >= 0.0
+
+
+def test_evaluate_model_resolve_settings_and_train_seconds(tmp_path):
+    import argparse
+    from scripts.evaluate_model import _resolve_decoding_settings, _resolve_train_seconds
+
+    cfg = {"decoding": "beam4", "beam_size": 4, "length_penalty": 0.6}
+    args = argparse.Namespace(decoding=None, beam_size=6, length_penalty=None)
+    assert _resolve_decoding_settings(args, cfg) == ("beam6", 6, 0.6)
+
+    conflict = argparse.Namespace(decoding="beam2", beam_size=4, length_penalty=None)
+    with pytest.raises(ValueError, match="beam-size 2"):
+        _resolve_decoding_settings(conflict, cfg)
+
+    assert _resolve_train_seconds({"total_train_seconds": 1234.5}, tmp_path, "transformer-42", 42) == 1234.5
+    assert _resolve_train_seconds({}, tmp_path, "transformer-999", 999) is None

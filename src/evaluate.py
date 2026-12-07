@@ -126,7 +126,7 @@ def main():
     scoring.add_argument("--seed", type=int, required=True)
     scoring.add_argument("--checkpoint", type=Path, required=True)
     scoring.add_argument("--config", type=Path, required=True)
-    scoring.add_argument("--decoding", choices=("greedy", "beam4"), default="greedy")
+    scoring.add_argument("--decoding", choices=("greedy", "beam", "beam2", "beam4", "beam6"), default="greedy")
     scoring.add_argument("--selection", type=Path)
     scoring.add_argument("--parameters", type=int)
     scoring.add_argument("--train-seconds", type=float)

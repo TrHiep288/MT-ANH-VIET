@@ -214,3 +214,57 @@ def test_freeze_rejects_incomparable_dev_runs(tmp_path, field):
     write_json(tmp_path / "b.json", {**base, field: "different"})
     with pytest.raises(ValueError, match=field):
         freeze([tmp_path / "a.json", tmp_path / "b.json"], tmp_path / "selection.json")
+
+
+@pytest.mark.parametrize("decoding", ["beam2", "beam4", "beam6"])
+def test_evaluate_cli_supports_beam_ablation_choices(prepared, tmp_path, monkeypatch, decoding):
+    import sys
+    from src import evaluate
+
+    data, _ = prepared
+    checkpoint = tmp_path / "ckpt.pt"
+    checkpoint.write_bytes(b"synthetic checkpoint")
+    config = tmp_path / f"{decoding}.json"
+    write_json(config, {"decoding": decoding})
+
+    dev_hyp = tmp_path / "dev.hyp"
+    test_hyp = tmp_path / "test.hyp"
+    dev_hyp.write_bytes((data / "references/dev.vi").read_bytes())
+    test_hyp.write_bytes((data / "references/test.vi").read_bytes())
+
+    dev_out = tmp_path / f"{decoding}.dev.json"
+    sel_out = tmp_path / f"{decoding}.sel.json"
+    test_out = tmp_path / f"{decoding}.test.json"
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "src.evaluate", "score",
+            "--data-dir", str(data), "--split", "dev", "--hyp", str(dev_hyp),
+            "--model", "transformer", "--seed", "42", "--checkpoint", str(checkpoint),
+            "--config", str(config), "--decoding", decoding, "--output", str(dev_out),
+        ],
+    )
+    evaluate.main()
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["src.evaluate", "freeze", "--dev-results", str(dev_out), "--output", str(sel_out)],
+    )
+    evaluate.main()
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "src.evaluate", "score",
+            "--data-dir", str(data), "--split", "test", "--hyp", str(test_hyp),
+            "--model", "transformer", "--seed", "42", "--checkpoint", str(checkpoint),
+            "--config", str(config), "--decoding", decoding, "--selection", str(sel_out),
+            "--output", str(test_out),
+        ],
+    )
+    evaluate.main()
+    assert read_json(test_out)["decoding"] == decoding

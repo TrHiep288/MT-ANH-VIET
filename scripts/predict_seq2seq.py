@@ -15,7 +15,13 @@ sys.path.insert(0, str(ROOT))
 
 from src.data import read_json, sha256, write_json, write_lines
 from src.dataset import TranslationDataset, collate_batch
-from src.inference.predictor import Seq2SeqPredictor, decode_batch
+from src.inference.predictor import (
+    FIXED_BEAM_SIZES,
+    VALID_DECODING_STRATEGIES,
+    Seq2SeqPredictor,
+    _validate_strategy_and_beam,
+    decode_batch,
+)
 
 
 def _synchronize(device: torch.device) -> None:
@@ -32,8 +38,8 @@ def _load_decoding_config(config_path: Path) -> tuple[dict, str]:
     if not isinstance(decoding, dict):
         raise ValueError("File cấu hình thiếu mục decoding")
     strategy = decoding.get("strategy")
-    if strategy not in ("greedy", "beam4"):
-        raise ValueError("decoding.strategy trong config phải là 'greedy' hoặc 'beam4'")
+    if strategy not in VALID_DECODING_STRATEGIES:
+        raise ValueError(f"decoding.strategy trong config phải thuộc {VALID_DECODING_STRATEGIES}")
     precision = decoding.get("precision", "float32")
     if precision != "float32":
         raise ValueError("decoding.precision trong config phải là 'float32'")
@@ -47,15 +53,12 @@ def _load_decoding_config(config_path: Path) -> tuple[dict, str]:
         isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or max_new_tokens < 1
     ):
         raise ValueError("decoding.max_new_tokens trong config phải là số nguyên dương")
-    if strategy == "beam4":
-        beam_size = decoding.get("beam_size", 4)
-        if isinstance(beam_size, bool) or beam_size != 4:
-            raise ValueError("decoding.beam_size cho beam4 phải bằng 4")
+    if strategy != "greedy":
+        beam_size = decoding.get("beam_size", FIXED_BEAM_SIZES.get(strategy, 4))
         alpha = decoding.get("alpha", 0.6)
-        if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not math.isfinite(float(alpha)) or alpha < 0:
-            raise ValueError("decoding.alpha phải là số hữu hạn không âm")
+        _validate_strategy_and_beam(strategy, beam_size, alpha)
         if decoding.get("length_penalty", "gnmt") != "gnmt":
-            raise ValueError("decoding.length_penalty cho beam4 phải là 'gnmt'")
+            raise ValueError(f"decoding.length_penalty cho {strategy} phải là 'gnmt'")
     return config, sha256(config_path)
 
 
@@ -80,10 +83,10 @@ def parse_args(argv=None):
                         help="Thiết bị suy luận; auto tự chọn CUDA nếu có")
     parser.add_argument("--cpu-threads", type=int, default=2,
                         help="Số luồng CPU dùng khi chạy suy luận")
-    parser.add_argument("--decoding", choices=("greedy", "beam4"), default=None,
+    parser.add_argument("--decoding", choices=VALID_DECODING_STRATEGIES, default=None,
                         help="Chiến lược giải mã (mặc định theo --config hoặc greedy)")
     parser.add_argument("--beam-size", type=int, default=None,
-                        help="Số giả thuyết giữ lại cho Beam Search (beam4 dùng 4)")
+                        help="Số giả thuyết giữ lại cho Beam Search (2, 4, 6 hoặc tùy chọn với --decoding beam)")
     parser.add_argument("--alpha", type=float, default=None,
                         help="Alpha của length penalty GNMT khi dùng beam4")
     parser.add_argument("--max-new-tokens", type=int, default=None,
@@ -127,7 +130,7 @@ def _resolve_settings(args, predictor: Seq2SeqPredictor):
         config, config_sha256 = _load_decoding_config(args.config)
         decoding_cfg = config["decoding"]
         strategy = decoding_cfg["strategy"]
-        beam_size = decoding_cfg.get("beam_size", 4)
+        beam_size = decoding_cfg.get("beam_size", FIXED_BEAM_SIZES.get(strategy, 4))
         alpha = float(decoding_cfg.get("alpha", 0.6))
         config_max_tokens = decoding_cfg.get("max_new_tokens")
         batching_cfg = config.get("batching")
@@ -139,7 +142,7 @@ def _resolve_settings(args, predictor: Seq2SeqPredictor):
         if (args.max_new_tokens is not None and config_max_tokens is not None
                 and args.max_new_tokens != config_max_tokens):
             raise ValueError(f"--max-new-tokens={args.max_new_tokens} mâu thuẫn với config ({config_max_tokens})")
-        if strategy == "beam4":
+        if strategy != "greedy":
             if args.beam_size is not None and args.beam_size != beam_size:
                 raise ValueError(f"--beam-size={args.beam_size} mâu thuẫn với config ({beam_size})")
             if args.alpha is not None and not math.isclose(args.alpha, alpha, rel_tol=0.0, abs_tol=1e-12):
@@ -149,13 +152,15 @@ def _resolve_settings(args, predictor: Seq2SeqPredictor):
         batch_size = args.batch_size
     if args.decoding is not None:
         strategy = args.decoding
+        if args.config is None and args.beam_size is None and strategy in FIXED_BEAM_SIZES:
+            beam_size = FIXED_BEAM_SIZES[strategy]
     if args.beam_size is not None:
         beam_size = args.beam_size
     if args.alpha is not None:
         alpha = float(args.alpha)
 
-    if strategy == "beam4" and beam_size != 4:
-        raise ValueError("Chiến lược beam4 yêu cầu --beam-size 4")
+    if strategy != "greedy":
+        _validate_strategy_and_beam(strategy, beam_size, alpha)
 
     if args.max_new_tokens is not None:
         max_new_tokens = args.max_new_tokens
@@ -272,8 +277,9 @@ def predict(args):
             "parameters": parameters,
             "batch_size": settings["batch_size"],
             "decoding": settings["strategy"],
-            "beam_size": settings["beam_size"] if settings["strategy"] == "beam4" else None,
-            "alpha": settings["alpha"] if settings["strategy"] == "beam4" else None,
+            "precision": "float32",
+            "beam_size": settings["beam_size"] if settings["strategy"] != "greedy" else None,
+            "alpha": settings["alpha"] if settings["strategy"] != "greedy" else None,
             "max_new_tokens": settings["max_new_tokens"],
             "warmup_performed": warmup_performed,
             "sentences": len(hypotheses),

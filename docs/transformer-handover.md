@@ -12,9 +12,9 @@ Transformer tuân thủ hoàn toàn giao diện dữ liệu và chấm điểm t
 ## 2. Kiến trúc & Mã nguồn đã triển khai
 
 - **Module mô hình (`src/models/`):** `embeddings.py` (Sinusoidal Positional Encoding + shared embedding), `attention.py` (Multi-Head Self/Cross Attention), `feedforward.py`, `encoder.py`, `decoder.py`, `transformer.py`.
-  - Cấu hình chuẩn (`configs/transformer.json`): `3` tầng Encoder, `3` tầng Decoder, $d_{\text{model}}=256$, $h=4$, $d_{\text{ff}}=1024$, `dropout=0.1`, chia sẻ trọng số Embedding–LM Head → **`9.818.280` tham số**.
+  - Cấu hình chuẩn (`configs/transformer.json`): `3` tầng Encoder, `3` tầng Decoder, $d_{\text{model}}=256$, $h=4$, $d_{\text{ff}}=1024$, `dropout=0.1`, chia sẻ trọng số Embedding giữa Encoder và Decoder (`generator` tách riêng) → **`9.818.280` tham số**.
 - **Huấn luyện (`src/train.py`):** Adam + Noam warm-up (`4000` steps), Label Smoothing `0.1`, FP16 AMP, `batch_size=32`, `gradient_accumulation_steps=2` (batch hiệu dụng `64`), hỗ trợ `--resume`, `--run-name` (tự tách tên run theo config), `--decoding beam4` và log TensorBoard vào `results/tensorboard/`.
-- **Đánh giá & Suy luận:** `scripts/evaluate_model.py` (đánh giá Beam Search `k=4, alpha=0.6` từ checkpoint có sẵn theo quy trình `dev -> freeze -> test`), `scripts/translate.py` (CLI dịch một câu), `scripts/app.py` (Gradio Web UI kèm biểu đồ Cross-Attention).
+- **Đánh giá & Suy luận:** `scripts/evaluate_model.py` (hỗ trợ Greedy và Beam Search `k ∈ {2, 4, 6}, alpha=0.6`, tùy chọn `--no-amp`, `--dev-only`, `--no-warmup` từ checkpoint có sẵn theo quy trình `dev -> freeze -> test`), `scripts/translate.py` (CLI dịch một câu), `scripts/app.py` (Gradio Web UI tạm thời kèm biểu đồ Cross-Attention).
 - **Phân tích & Biểu đồ:** `scripts/error_analysis.py`, `scripts/plot_week4_figures.py`, `scripts/plot_week5_figures.py`, `scripts/summarize_results.py`.
 
 ## 3. Kết quả thực nghiệm trên RTX 4050 Laptop (6 GB VRAM)
@@ -33,7 +33,7 @@ Transformer tuân thủ hoàn toàn giao diện dữ liệu và chấm điểm t
 | Ablation: Giảm Head ($h=2$) | Greedy | 42 | 24,14 | 26,65 | 20,9 | `configs/transformer_h2.json` |
 | Ablation: Bỏ Warm-up (`1` step) | Greedy | 42 | 1,57 | 1,96 | 45,3 | `configs/transformer_no_warmup.json` |
 
-*(Ghi chú: BLEU là corpus SacreBLEU `tokenize=13a`, phân biệt hoa/thường; `Std` là sample standard deviation qua 3 seed.)*
+*(Ghi chú: BLEU là corpus SacreBLEU `tokenize=13a`, phân biệt hoa/thường; `Std` là sample standard deviation qua 3 seed. Lưu ý sau bản vá mask 3D và chặn `PAD`/`BOS` khi giải mã trong Chặng 2, các con số Transformer Seed 42 ở bảng trên sẽ được chấm lại từ checkpoint gốc ở Chặng 3 cùng sweep `beam_size ∈ {2, 4, 6}` để đồng nhất với mã nguồn cuối.)*
 
 ## 4. Danh mục tệp bàn giao
 
@@ -70,7 +70,7 @@ python src/train.py --config configs/transformer_h2.json --seed 42 --epochs 12
 python src/train.py --config configs/transformer_no_warmup.json --seed 42 --epochs 10
 
 # 3. Tổng hợp bảng, phân tích lỗi & biểu đồ
-python scripts/summarize_results.py --results reports/seq2seq_b16_seed42/test_score.json results/runs/transformer-42.test.json results/runs/transformer-123.test.json results/runs/transformer-999.test.json results/runs/transformer-42-beam4.test.json results/runs/transformer-123-beam4.test.json results/runs/transformer-999-beam4.test.json results/runs/transformer_h2-42.test.json results/runs/transformer_no_warmup-42.test.json --output-dir results
+python scripts/summarize_results.py --results reports/seq2seq_b16_seed42/test_score.json reports/transformer_seed42/scores/transformer-42.test.json reports/transformer_multiseed/scores/transformer-123.test.json reports/transformer_multiseed/scores/transformer-999.test.json reports/transformer_seed42/scores/transformer-42-beam4.test.json reports/transformer_multiseed/scores/transformer-123-beam4.test.json reports/transformer_multiseed/scores/transformer-999-beam4.test.json reports/transformer_seed42/scores/transformer_h2-42.test.json reports/transformer_seed42/scores/transformer_no_warmup-42.test.json --output-dir results
 python scripts/error_analysis.py
 python scripts/plot_week4_figures.py
 python scripts/plot_week5_figures.py

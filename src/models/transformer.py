@@ -161,6 +161,8 @@ class Transformer(nn.Module):
         `max_len` là số token sinh tối đa (không tính BOS), giống `max_new_tokens=150`
         của Seq2seq greedy. PAD và BOS bị cấm khi câu chưa kết thúc; sau EOS chỉ điền PAD.
         """
+        if max_len < 1:
+            raise ValueError("max_len phải là số nguyên dương")
         self.eval()
         bsz = src.size(0)
         device = src.device
@@ -211,11 +213,13 @@ class Transformer(nn.Module):
             LP(Y) = ((5 + |Y|) / 6) ^ alpha
             Score(Y, X) = log P(Y|X) / LP(Y)
 
-        Chuỗi trả về dài tối đa `max_len` token kể cả BOS, tức sinh tối đa
-        `max_len - 1` token (giống `max_new_tokens=149` của Seq2seq beam4).
+        Chuỗi trả về dài tối đa `max_len + 1` token kể cả BOS, tức sinh tối đa
+        `max_len` token mới (thống nhất hoàn toàn với `generate_greedy`).
         Beam chưa kết thúc bị cấm sinh PAD/BOS; chỉ beam đã gặp EOS mới được nối PAD.
         log_softmax luôn tính bằng float32 kể cả khi chạy dưới autocast.
         """
+        if max_len < 1:
+            raise ValueError("max_len phải là số nguyên dương")
         if beam_size <= 1:
             return self.generate_greedy(src, src_padding_mask=src_padding_mask, max_len=max_len, bos_id=bos_id, eos_id=eos_id)
 
@@ -252,7 +256,7 @@ class Transformer(nn.Module):
 
         vocab_size = logits.size(-1)
 
-        for step in range(2, max_len):
+        for step in range(2, max_len + 1):
             if is_finished.all():
                 break
 

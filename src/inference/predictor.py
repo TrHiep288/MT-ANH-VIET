@@ -37,6 +37,25 @@ class GreedyResult:
 
 
 DecodeResult = GreedyResult | BeamSearchResult
+VALID_DECODING_STRATEGIES = ("greedy", "beam", "beam2", "beam4", "beam6")
+FIXED_BEAM_SIZES = {"beam2": 2, "beam4": 4, "beam6": 6}
+
+
+def _validate_strategy_and_beam(strategy: str, beam_size: int, alpha: float) -> None:
+    """Kiểm tra tên chiến lược giải mã và sự nhất quán của beam_size / alpha."""
+    if strategy not in VALID_DECODING_STRATEGIES:
+        raise ValueError(
+            f"strategy phải thuộc {VALID_DECODING_STRATEGIES}, nhận '{strategy}'"
+        )
+    _validate_beam(beam_size, alpha)
+    if strategy in FIXED_BEAM_SIZES and beam_size != FIXED_BEAM_SIZES[strategy]:
+        raise ValueError(
+            f"Chiến lược {strategy} yêu cầu beam_size={FIXED_BEAM_SIZES[strategy]}"
+        )
+
+
+def _default_max_tokens(strategy: str) -> int:
+    return 149 if strategy == "beam4" else 150
 
 
 @torch.no_grad()
@@ -165,7 +184,7 @@ def decode_batch(
 ) -> tuple[list[str], DecodeResult]:
     """Giải mã theo chiến lược đã chọn và ghép token BPE thành văn bản."""
     if strategy == "greedy":
-        effective_max_tokens = 150 if max_new_tokens is None else max_new_tokens
+        effective_max_tokens = _default_max_tokens(strategy) if max_new_tokens is None else max_new_tokens
         result = greedy_decode(
             model,
             src,
@@ -174,10 +193,9 @@ def decode_batch(
             max_new_tokens=effective_max_tokens,
             return_attention=return_attention,
         )
-    elif strategy == "beam4":
-        if beam_size != 4:
-            raise ValueError("Chiến lược beam4 yêu cầu beam_size=4")
-        effective_max_tokens = 149 if max_new_tokens is None else max_new_tokens
+    else:
+        _validate_strategy_and_beam(strategy, beam_size, alpha)
+        effective_max_tokens = _default_max_tokens(strategy) if max_new_tokens is None else max_new_tokens
         result = beam_search_decode(
             model,
             src,
@@ -188,8 +206,6 @@ def decode_batch(
             alpha=alpha,
             return_attention=return_attention,
         )
-    else:
-        raise ValueError("strategy phải là 'greedy' hoặc 'beam4'")
 
     translations = [
         tokenizer.decode(row[:length].tolist())
@@ -212,11 +228,7 @@ class Seq2SeqPredictor:
         alpha: float = 0.6,
     ) -> None:
         _check_max_tokens(max_new_tokens)
-        if strategy not in ("greedy", "beam4"):
-            raise ValueError("strategy phải là 'greedy' hoặc 'beam4'")
-        if strategy == "beam4" and beam_size != 4:
-            raise ValueError("Chiến lược beam4 yêu cầu beam_size=4")
-        _validate_beam(beam_size, alpha)
+        _validate_strategy_and_beam(strategy, beam_size, alpha)
         if (
             model.encoder.embedding.num_embeddings != len(tokenizer)
             or model.decoder.embedding.num_embeddings != len(tokenizer)
@@ -269,22 +281,20 @@ class Seq2SeqPredictor:
         if not isinstance(decoding, dict):
             raise ValueError("Checkpoint thiếu cấu hình decoding")
         strategy = decoding.get("strategy")
-        if strategy not in ("greedy", "beam4") or decoding.get("precision") != "float32":
-            raise ValueError("Predictor yêu cầu cấu hình giải mã greedy hoặc beam4 với FP32")
+        if strategy not in VALID_DECODING_STRATEGIES or decoding.get("precision") != "float32":
+            raise ValueError("Predictor yêu cầu cấu hình giải mã greedy/beam với FP32")
         suppress_tokens = decoding.get("suppress_tokens")
         if not isinstance(suppress_tokens, list) or set(suppress_tokens) != {"<pad>", "<bos>"}:
             raise ValueError("Cấu hình phải chặn đúng hai token PAD và BOS")
         max_new_tokens = decoding.get("max_new_tokens")
         _check_max_tokens(max_new_tokens)
 
-        beam_size = decoding.get("beam_size", 4)
+        beam_size = decoding.get("beam_size", FIXED_BEAM_SIZES.get(strategy, 4))
         alpha = decoding.get("alpha", 0.6)
-        if strategy == "beam4":
-            if beam_size != 4:
-                raise ValueError("Chiến lược beam4 yêu cầu beam_size=4")
-            _validate_beam(beam_size, alpha)
+        if strategy != "greedy":
+            _validate_strategy_and_beam(strategy, beam_size, alpha)
             if decoding.get("length_penalty", "gnmt") != "gnmt":
-                raise ValueError("Chiến lược beam4 yêu cầu length_penalty='gnmt'")
+                raise ValueError(f"Chiến lược {strategy} yêu cầu length_penalty='gnmt'")
 
         data_dir = Path(data_dir)
         tokenizer = SharedTokenizer(data_dir / "bpe")
@@ -336,16 +346,22 @@ class Seq2SeqPredictor:
         if not isinstance(text, str) or not text.strip():
             raise ValueError("Hãy nhập một câu tiếng Anh không rỗng")
         effective_strategy = self.strategy if strategy is None else strategy
-        if effective_strategy not in ("greedy", "beam4"):
-            raise ValueError("strategy phải là 'greedy' hoặc 'beam4'")
-        effective_beam_size = self.beam_size if beam_size is None else beam_size
+        if effective_strategy not in VALID_DECODING_STRATEGIES:
+            raise ValueError(f"strategy phải thuộc {VALID_DECODING_STRATEGIES}")
+        effective_beam_size = (
+            beam_size
+            if beam_size is not None
+            else FIXED_BEAM_SIZES.get(effective_strategy, self.beam_size)
+        )
         effective_alpha = self.alpha if alpha is None else alpha
+        if effective_strategy != "greedy":
+            _validate_strategy_and_beam(effective_strategy, effective_beam_size, effective_alpha)
         effective_max_tokens = max_new_tokens
         if effective_max_tokens is None:
             if effective_strategy == self.strategy:
                 effective_max_tokens = self.max_new_tokens
             else:
-                effective_max_tokens = 149 if effective_strategy == "beam4" else 150
+                effective_max_tokens = _default_max_tokens(effective_strategy)
         source_ids = self.tokenizer.encode(text)
         src = torch.tensor([source_ids], dtype=torch.long)
         lengths = torch.tensor([len(source_ids)], dtype=torch.long)
@@ -373,6 +389,6 @@ class Seq2SeqPredictor:
             "attention": attention,
             "finished": finished,
             "decoding": effective_strategy,
-            "beam_size": effective_beam_size if effective_strategy == "beam4" else None,
-            "alpha": float(effective_alpha) if effective_strategy == "beam4" else None,
+            "beam_size": effective_beam_size if effective_strategy != "greedy" else None,
+            "alpha": float(effective_alpha) if effective_strategy != "greedy" else None,
         }
