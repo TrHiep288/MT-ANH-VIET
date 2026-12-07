@@ -68,7 +68,7 @@ def analyze(args):
     """Ghi 20 ví dụ và ba ảnh, giữ nguyên câu gốc/reference/dự đoán."""
     processed = args.data_dir / "processed"
     sources = read_lines(processed / "test.en")
-    references = read_lines(processed / "test.vi")
+    references = read_lines(args.data_dir / "references/test.vi")
     ids = read_lines(processed / "test.ids")
     predictions = read_lines(args.predictions)
     sizes = (len(sources), len(references), len(ids), len(predictions))

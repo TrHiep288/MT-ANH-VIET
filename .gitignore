@@ -48,5 +48,5 @@ Thumbs.db
 *.zip
 
 # Repomix
-repomix-output*
+repomix*
 .pytest_tmp/

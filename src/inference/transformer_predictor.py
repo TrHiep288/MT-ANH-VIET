@@ -9,7 +9,6 @@ from src.inference.beam_search import _validate_max_tokens as _check_max_tokens
 from src.inference.predictor import (
     FIXED_BEAM_SIZES,
     VALID_DECODING_STRATEGIES,
-    _default_max_tokens,
     _validate_strategy_and_beam,
 )
 from src.models import Transformer
@@ -132,11 +131,7 @@ class TransformerPredictor:
         effective_alpha = self.alpha if alpha is None else alpha
         if effective_strategy != "greedy":
             _validate_strategy_and_beam(effective_strategy, effective_beam_size, effective_alpha)
-        effective_max_tokens = (
-            self.max_new_tokens
-            if max_new_tokens is None and effective_strategy == self.strategy
-            else (_default_max_tokens(effective_strategy) if max_new_tokens is None else max_new_tokens)
-        )
+        effective_max_tokens = self.max_new_tokens if max_new_tokens is None else max_new_tokens
         _check_max_tokens(effective_max_tokens)
 
         src_ids = self.tokenizer.encode(text)

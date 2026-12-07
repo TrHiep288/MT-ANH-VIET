@@ -28,6 +28,11 @@ def test_transformer_forward_and_shapes():
 
     logits = model(src, tgt_in, tgt_causal_mask=causal_mask)
     assert logits.shape == (2, 10, vocab_size)
+    assert torch.count_nonzero(model.encoder.embedding.weight[PAD]).item() == 0
+    assert torch.count_nonzero(model.decoder.embedding.weight[PAD]).item() == 0
+
+    shared = Transformer(vocab_size=vocab_size, d_model=32, nhead=2, num_encoder_layers=1, num_decoder_layers=1, d_ff=64, share_embeddings=True)
+    assert torch.count_nonzero(shared.encoder.embedding.weight[PAD]).item() == 0
 
 
 def test_transformer_greedy_and_beam_search():

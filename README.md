@@ -116,7 +116,7 @@ python scripts/plot_week5_figures.py --verify-predictions
 2. Tải **2 tệp checkpoint Seed 42** từ liên kết ngoài (Google Drive / GitHub Release) và đặt đúng vào hai đường dẫn sau:
    - `runs/seq2seq_b16_seed42/best.pt` — Seq2seq BiLSTM + Bahdanau (`41,2 MB`, epoch 14)
    - `checkpoints/transformer-42.pt` — Transformer thu gọn (`122,3 MB`, epoch 12)
-   - **Link tải checkpoint ngoài (Google Drive):** [Thư mục Checkpoint Seed 42](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9?usp=drive_link)
+   - **Link tải checkpoint ngoài (Google Drive):** [Thư mục Checkpoint Seed 42](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9?usp=drive_link) *(tải 2 thư mục `checkpoints/` và `runs/` trong link đặt thẳng vào thư mục gốc dự án)*
 3. Chạy kiểm tra và khởi động giao diện demo:
 
 ```bash

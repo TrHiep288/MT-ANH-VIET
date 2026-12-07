@@ -83,6 +83,9 @@ class Transformer(nn.Module):
         for p in self.parameters():
             if p.dim() > 1:
                 nn.init.xavier_uniform_(p)
+        with torch.no_grad():
+            self.encoder.embedding.weight[PAD].zero_()
+            self.decoder.embedding.weight[PAD].zero_()
 
     def encode(self, src: torch.Tensor, src_padding_mask: Optional[torch.Tensor] = None) -> torch.Tensor:
         """Mã hóa câu nguồn."""

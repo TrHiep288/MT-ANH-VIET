@@ -97,6 +97,27 @@ def test_transformer_predictor_supports_greedy_beam_and_hides_eos(transformer_bu
         assert out["decoding"] == strat
         assert out["beam_size"] == (None if strat == "greedy" else k)
 
+    greedy_pred = TransformerPredictor(
+        predictor.model,
+        predictor.tokenizer,
+        max_new_tokens=150,
+        strategy="greedy",
+    )
+    recorded_max_len = []
+    orig_beam = predictor.model.generate_beam_search
+
+    def _spy_beam(*args, **kwargs):
+        recorded_max_len.append(kwargs.get("max_len"))
+        kwargs["max_len"] = 5
+        return orig_beam(*args, **kwargs)
+
+    predictor.model.generate_beam_search = _spy_beam
+    try:
+        greedy_pred.translate("blue sky .", strategy="beam4", return_attention=False)
+    finally:
+        predictor.model.generate_beam_search = orig_beam
+    assert recorded_max_len == [150]
+
     with pytest.raises(ValueError, match="không rỗng"):
         predictor.translate("   ")
 
