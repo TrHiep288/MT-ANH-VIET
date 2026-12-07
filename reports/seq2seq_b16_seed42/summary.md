@@ -6,7 +6,7 @@ Standard deviation is the sample std; it is unavailable for one seed.
 
 | Model | Split | Decode | Seeds | BLEU mean | BLEU std | Device | Config |
 |---|---|---|---|---:|---:|---|---|
-| seq2seq | dev | greedy | 42 | 19.36 | N/A | Tesla T4 | 9ac8248f10a6 |
-| seq2seq | test | greedy | 42 | 21.28 | N/A | CPU | 9ac8248f10a6 |
+| seq2seq | test | beam4 | 42 | 23.00 | N/A | Tesla T4 | efa9e077d7e1 |
+| seq2seq | test | greedy | 42 | 21.29 | N/A | Tesla T4 | da0347ffa806 |
 
 Per-run BLEU, parameter counts, training time and decoding speed: [runs.csv](runs.csv).

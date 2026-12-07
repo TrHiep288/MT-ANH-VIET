@@ -9,15 +9,15 @@
   "decoding": "beam4",
   "data_manifest_sha256": "d85170344cbfe46a4e9f460a799b227665b4a90d21fdb8cb33148754c10eb6cf",
   "tokenizer_metadata_sha256": "c29eb2a7494e365019dbcaf46fcc846948fadbcca519ad963605191d97dd62e3",
-  "dev_bleu": 25.431779706904038,
-  "created_utc": "2026-12-06T07:30:11.633899+00:00",
+  "dev_bleu": 25.414101845100788,
+  "created_utc": "2026-12-07T08:37:48.333203+00:00",
   "selected_dev_result": "transformer-42-beam4.dev.json",
-  "selected_dev_result_sha256": "b1f164f8ce26e48a99e030ad52d2a81ad97ed55a0a2f9100779d740e5fbf79ce",
+  "selected_dev_result_sha256": "a498ad86b3f35063b084708653cba1f10d386d95b1e98dc3a16202a91084c6c8",
   "candidate_results": [
     {
       "file": "transformer-42-beam4.dev.json",
-      "sha256": "b1f164f8ce26e48a99e030ad52d2a81ad97ed55a0a2f9100779d740e5fbf79ce",
-      "dev_bleu": 25.431779706904038
+      "sha256": "a498ad86b3f35063b084708653cba1f10d386d95b1e98dc3a16202a91084c6c8",
+      "dev_bleu": 25.414101845100788
     }
   ]
 }

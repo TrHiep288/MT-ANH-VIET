@@ -6,10 +6,11 @@ Standard deviation is the sample std; it is unavailable for one seed.
 
 | Model | Split | Decode | Seeds | BLEU mean | BLEU std | Device | Config |
 |---|---|---|---|---:|---:|---|---|
-| seq2seq | test | greedy | 42 | 21.28 | N/A | CPU | 9ac8248f10a6 |
-| transformer | test | beam4 | 42, 123, 999 | 27.96 | 0.06 | NVIDIA GeForce RTX 4050 Laptop GPU | d972eae6265f |
-| transformer | test | greedy | 42 | 26.65 | N/A | NVIDIA GeForce RTX 4050 Laptop GPU | 29e96b54fa43 |
-| transformer | test | greedy | 42 | 1.96 | N/A | NVIDIA GeForce RTX 4050 Laptop GPU | e657dcd2d78c |
-| transformer | test | greedy | 42, 123, 999 | 26.93 | 0.05 | NVIDIA GeForce RTX 4050 Laptop GPU | e713084cdf8d |
+| seq2seq | test | beam4 | 42 | 23.00 | N/A | Tesla T4 | efa9e077d7e1 |
+| seq2seq | test | greedy | 42 | 21.29 | N/A | Tesla T4 | da0347ffa806 |
+| transformer | test | beam4 | 42 | 27.96 | N/A | Tesla T4 | d972eae6265f |
+| transformer | test | greedy | 42 | 26.98 | N/A | Tesla T4 | 29e96b54fa43 |
+| transformer | test | greedy | 42 | 1.95 | N/A | Tesla T4 | e657dcd2d78c |
+| transformer | test | greedy | 42 | 27.30 | N/A | Tesla T4 | e713084cdf8d |
 
 Per-run BLEU, parameter counts, training time and decoding speed: [runs.csv](runs.csv).
