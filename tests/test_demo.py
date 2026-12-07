@@ -159,7 +159,42 @@ def test_unified_demo_builds_handles_missing_and_compares(transformer_bundle):
     with pytest.raises(gr.Error):
         compare_models("  ", "Greedy", 4, None, tr_pred)
 
-    # 4. parse_args nhận bộ cờ demo với tối thiểu 1 checkpoint
+    # 4. Chuẩn hóa câu tiếng Anh tự nhiên & giải mã entity khi hiển thị
+    from demo.app import _format_translation_for_display, _normalize_source_for_model
+
+    assert _normalize_source_for_model("Hello, I'm a student at UET.") == "Hello , I &apos;m a student at UET ."
+    assert (
+        _normalize_source_for_model("Hello , I &apos;m a student at UET .")
+        == "Hello , I &apos;m a student at UET ."
+    )
+    assert (
+        _normalize_source_for_model("Don't worry, it's a very special group of animals!")
+        == "Don &apos;t worry , it &apos;s a very special group of animals !"
+    )
+    assert (
+        _normalize_source_for_model('She said, "Don’t go!" (2,000 miles & more) [now]?')
+        == "She said , &quot; Don &apos;t go ! &quot; ( 2,000 miles &amp; more ) &#91; now &#93; ?"
+    )
+    assert (
+        _format_translation_for_display("Anh ấy nói : &quot; Đừng lo lắng ! &quot;")
+        == 'Anh ấy nói: "Đừng lo lắng!"'
+    )
+    assert (
+        _format_translation_for_display("Mục &#91; 1 &#93; &amp; tôi là sinh viên ở UET , Việt Nam .")
+        == "Mục [1] & tôi là sinh viên ở UET, Việt Nam."
+    )
+
+    _, _, _, natural_tr, natural_fig, _ = compare_models(
+        "Don't worry, it's a very special group of animals!",
+        "Beam Search (α=0.6)",
+        4,
+        None,
+        tr_pred,
+    )
+    assert isinstance(natural_tr, str) and natural_fig is not None
+    assert "&apos;" not in natural_tr and "&quot;" not in natural_tr
+
+    # 5. parse_args nhận bộ cờ demo với tối thiểu 1 checkpoint
     parsed = parse_args([
         "--transformer-checkpoint", str(ckpt_path),
         "--seq2seq-checkpoint", str(data / "missing_seq2seq.pt"),

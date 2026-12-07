@@ -62,7 +62,8 @@ def _resolve_train_seconds(checkpoint: dict, results_dir: Path, run_stem: str, s
     return None
 
 
-def main():
+def parse_args(argv=None):
+    """Đọc cấu hình lệnh cho quá trình đánh giá mô hình Transformer."""
     parser = argparse.ArgumentParser(description="Đánh giá checkpoint Transformer với Beam Search hoặc Greedy")
     parser.add_argument("--checkpoint", type=Path, default=ROOT / "checkpoints/transformer-42.pt")
     parser.add_argument("--config", type=Path, default=ROOT / "configs/transformer_beam4.json")
@@ -77,7 +78,16 @@ def main():
     parser.add_argument("--no-amp", action="store_true", help="Tắt autocast FP16 khi giải mã trên CUDA (đo tốc độ FP32)")
     parser.add_argument("--no-warmup", action="store_true", help="Tắt bước CUDA warm-up trước khi bấm giờ giải mã")
     parser.add_argument("--dev-only", action="store_true", help="Chỉ chấm tập dev (dùng khi sweep beam size trên dev)")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--update-summary",
+        action="store_true",
+        help="Cập nhật lại results/summary.md và results/runs.csv từ results/runs/*.test.json (mặc định tắt để tránh ghi đè bảng chung)",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
 
     device = torch.device(args.device)
     device_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
@@ -228,11 +238,14 @@ def main():
     test_res = score(score_test_args)
     print(f"-> TEST SacreBLEU: {test_res['bleu']:.2f}")
 
-    # 4. Cập nhật summary.md và runs.csv
-    all_test_runs = sorted(runs_dir.glob("*.test.json"))
-    if all_test_runs:
-        summarize(all_test_runs, args.results_dir)
-    print("\nĐã cập nhật bảng tổng kết tại results/summary.md và results/runs.csv!")
+    # 4. Cập nhật summary.md và runs.csv chỉ khi được yêu cầu tường minh
+    if args.update_summary:
+        all_test_runs = sorted(runs_dir.glob("*.test.json"))
+        if all_test_runs:
+            summarize(all_test_runs, args.results_dir)
+            print("\nĐã cập nhật bảng tổng kết tại results/summary.md và results/runs.csv!")
+    else:
+        print("\nGiữ nguyên results/summary.md và results/runs.csv (dùng scripts/summarize_results.py hoặc --update-summary để tổng hợp bảng chung).")
     print(f"=======================================================")
     print(f" KẾT QUẢ ĐÁNH GIÁ {decoding.upper()} (k={beam_size})")
     print(f"Mô hình: Transformer (Ngô Trọng Hiệp - 24022325)")

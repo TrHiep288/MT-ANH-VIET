@@ -311,3 +311,70 @@ def test_evaluate_model_resolve_settings_and_train_seconds(tmp_path):
 
     assert _resolve_train_seconds({"total_train_seconds": 1234.5}, tmp_path, "transformer-42", 42) == 1234.5
     assert _resolve_train_seconds({}, tmp_path, "transformer-999", 999) is None
+
+
+def test_evaluate_model_does_not_overwrite_summary_without_flag(tmp_path):
+    from scripts.evaluate_model import main as evaluate_main, parse_args
+    from src.data import clean_splits, sha256, write_json, write_lines
+    from src.tokenizer import SharedTokenizer, train_bpe
+
+    raw_pairs = [
+        ("green field", "cánh đồng xanh"),
+        ("blue sky", "bầu trời xanh"),
+        ("white cloud", "mây trắng"),
+        ("warm sun", "nắng ấm"),
+    ]
+    raw = {"train": raw_pairs, "dev": [("blue sky", "bầu trời xanh")], "test": [("green field", "cánh đồng xanh")]}
+    cleaned, ids, _ = clean_splits(raw)
+    data = tmp_path / "data"
+    for split, pairs in cleaned.items():
+        write_lines(data / "processed" / f"{split}.en", [en for en, _ in pairs])
+        write_lines(data / "processed" / f"{split}.vi", [vi for _, vi in pairs])
+        row_ids = ids if split == "train" else range(1, len(pairs) + 1)
+        write_lines(data / "processed" / f"{split}.ids", map(str, row_ids))
+    for split in ("dev", "test"):
+        write_lines(data / "references" / f"{split}.vi", [vi for _, vi in cleaned[split]])
+    files = {
+        str(p.relative_to(data)).replace("\\", "/"): sha256(p)
+        for folder in ("processed", "references")
+        for p in sorted((data / folder).iterdir())
+        if p.is_file()
+    }
+    write_json(data / "manifest.json", {"schema_version": 1, "splits": {"train": "train", "dev": "tst2012", "test": "tst2013"}, "files": files})
+    train_bpe(data, merges=8)
+    tok = SharedTokenizer(data / "bpe")
+
+    cfg = {"model": "transformer", "d_model": 32, "nhead": 2, "num_encoder_layers": 1, "num_decoder_layers": 1,
+           "dim_feedforward": 64, "dropout": 0.0, "share_embeddings": True, "max_len": 12, "decoding": "greedy"}
+    cfg_path = tmp_path / "tr.json"
+    write_json(cfg_path, cfg)
+    model = Transformer(vocab_size=len(tok), d_model=32, nhead=2, num_encoder_layers=1, num_decoder_layers=1, d_ff=64, dropout=0.0, share_embeddings=True)
+    ckpt_path = tmp_path / "transformer-42.pt"
+    torch.save({"model_state_dict": model.state_dict(), "config": cfg, "total_train_seconds": 10.0}, ckpt_path)
+
+    results_dir = tmp_path / "results"
+    results_dir.mkdir()
+    summary_sentinel = "KEEP EXISTING SUMMARY\n"
+    runs_sentinel = "keep,existing,csv\n"
+    (results_dir / "summary.md").write_text(summary_sentinel, encoding="utf-8")
+    (results_dir / "runs.csv").write_text(runs_sentinel, encoding="utf-8")
+
+    assert parse_args([]).update_summary is False
+    assert parse_args(["--update-summary"]).update_summary is True
+
+    common_flags = [
+        "--checkpoint", str(ckpt_path),
+        "--config", str(cfg_path),
+        "--seed", "42",
+        "--data-dir", str(data),
+        "--results-dir", str(results_dir),
+        "--device", "cpu",
+        "--no-amp",
+    ]
+    evaluate_main(common_flags)
+    assert (results_dir / "summary.md").read_text(encoding="utf-8") == summary_sentinel
+    assert (results_dir / "runs.csv").read_text(encoding="utf-8") == runs_sentinel
+
+    evaluate_main([*common_flags, "--update-summary"])
+    assert (results_dir / "summary.md").read_text(encoding="utf-8") != summary_sentinel
+    assert "transformer" in (results_dir / "runs.csv").read_text(encoding="utf-8")

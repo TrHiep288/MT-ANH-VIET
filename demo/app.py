@@ -1,11 +1,14 @@
 """Giao diện Demo chung so sánh song song Seq2seq Attention và Transformer (Seed 42)."""
 
 import argparse
+import html
 import os
 from pathlib import Path
+import re
 import sys
 from time import perf_counter
 from typing import Any, Optional
+import unicodedata
 
 # Tránh xung đột thư viện OpenMP trên Windows khi chạy Torch cùng Matplotlib.
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
@@ -97,6 +100,49 @@ def parse_args(argv=None):
     return args
 
 
+def _normalize_source_for_model(text: str) -> str:
+    """Chuẩn hóa câu tiếng Anh tự nhiên sang quy ước tách dấu & HTML entity của IWSLT'15."""
+    text = html.unescape(unicodedata.normalize("NFC", text))
+    for src_char, dst_char in (
+        ("’", "'"),
+        ("‘", "'"),
+        ("“", '"'),
+        ("”", '"'),
+        ("—", " -- "),
+        ("–", " -- "),
+    ):
+        text = text.replace(src_char, dst_char)
+    text = re.sub(
+        r"(?<!\d)([.,])|([.,])(?!\d)",
+        lambda m: f" {m.group(1) or m.group(2)} ",
+        text,
+    )
+    text = re.sub(r"([!?;:()])", r" \1 ", text)
+    text = re.sub(r"\s*--\s*", " -- ", text)
+    text = text.replace("&", " &amp; ")
+    text = text.replace("[", " &#91; ").replace("]", " &#93; ")
+    text = text.replace('"', " &quot; ")
+    text = re.sub(
+        r"\b([A-Za-z0-9]+)\s*'([stmd]|re|ve|ll)\b",
+        r"\1 &apos;\2",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(r"\b([A-Za-z]+)s'(?=\s|$|[.,!?;:)\]]|&quot;)", r"\1s &apos;", text)
+    text = text.replace("'", " &apos; ")
+    return " ".join(text.split())
+
+
+def _format_translation_for_display(text: str) -> str:
+    """Giải mã HTML entity và chỉnh lại dấu câu tiếng Việt để hiển thị tự nhiên trên UI."""
+    text = " ".join(html.unescape(text).split())
+    text = re.sub(r"\s+'([stmd]|re|ve|ll)\b", r"'\1", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s+([,.;:!?%)\]])", r"\1", text)
+    text = re.sub(r"([(\[])\s+", r"\1", text)
+    text = re.sub(r'"\s+([^"]*?)\s+"', r'"\1"', text)
+    return text
+
+
 def _predictor_device_label(predictor: Any) -> str:
     """Xác định tên thiết bị (CPU/GPU) mà mô hình đang nằm trên đó."""
     if hasattr(predictor, "device"):
@@ -161,7 +207,8 @@ def _run_model(
         else "Chạm giới hạn 150 token"
     )
     status = f"{strat_label}  •  {elapsed_ms:.0f} ms ({device_label})  •  {finish_label}"
-    return result["translation"], figure, status
+    display_translation = _format_translation_for_display(result["translation"])
+    return display_translation, figure, status
 
 
 def compare_models(
@@ -175,19 +222,23 @@ def compare_models(
     if not text or not text.strip():
         raise gr.Error("Hãy nhập một câu tiếng Anh cần dịch.")
 
+    prepared_text = _normalize_source_for_model(text)
+    if not prepared_text:
+        raise gr.Error("Hãy nhập một câu tiếng Anh cần dịch.")
+
     strategy, k = _resolve_strategy_and_k(decoding_choice, beam_k)
     try:
         seq_out = _run_model(
             seq2seq_predictor,
             "[Thiếu checkpoint Seq2seq: runs/seq2seq_b16_seed42/best.pt]",
-            text,
+            prepared_text,
             strategy,
             k,
         )
         tr_out = _run_model(
             transformer_predictor,
             "[Thiếu checkpoint Transformer: checkpoints/transformer-42.pt]",
-            text,
+            prepared_text,
             strategy,
             k,
         )
