@@ -76,13 +76,32 @@ def build_attention_figure(
         fig.tight_layout()
         return fig
 
-    image = ax.imshow(matrix, aspect="auto", interpolation="nearest", cmap=cmap)
+    image = ax.imshow(
+        matrix,
+        aspect="auto",
+        interpolation="nearest",
+        cmap=cmap,
+        vmin=0.0,
+        vmax=1.0,
+    )
+    tick_size = 8.8 if max(len(source_tokens), len(target_tokens)) <= 20 else 7.6
     ax.set_xticks(np.arange(len(source_tokens)))
-    ax.set_xticklabels(source_tokens, rotation=90, fontsize=8)
+    ax.set_xticklabels(
+        source_tokens,
+        rotation=42,
+        ha="right",
+        va="top",
+        rotation_mode="anchor",
+        fontsize=tick_size,
+    )
     ax.set_yticks(np.arange(len(target_tokens)))
-    ax.set_yticklabels(target_tokens, fontsize=8)
-    ax.set_xlabel("Token nguồn (English)")
-    ax.set_ylabel("Token đích (Vietnamese)")
+    ax.set_yticklabels(target_tokens, fontsize=tick_size)
+    ax.set_xticks(np.arange(-0.5, len(source_tokens), 1), minor=True)
+    ax.set_yticks(np.arange(-0.5, len(target_tokens), 1), minor=True)
+    ax.grid(which="minor", color="#e3eaf4", linestyle="-", linewidth=0.5)
+    ax.tick_params(which="minor", bottom=False, left=False, top=False, right=False)
+    ax.set_xlabel("Token nguồn (EN)", fontsize=9.2, fontweight="bold")
+    ax.set_ylabel("Token đích (VI)", fontsize=9.2, fontweight="bold")
 
     chart_title = (
         result.get("translation") or "Attention của câu dịch"

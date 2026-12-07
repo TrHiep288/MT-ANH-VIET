@@ -41,18 +41,24 @@ python -m pytest -q
 python scripts/train_seq2seq.py --device cuda --seed 42
 ```
 
-- Sinh bản dịch từ checkpoint với Greedy (`configs/seq2seq.json`) hoặc Beam Search `k=4, α=0,6` (`configs/seq2seq_beam4.json`, tối đa 149 token sinh):
+- Sinh bản dịch từ checkpoint với Greedy (`configs/seq2seq.json`) hoặc Beam Search `k ∈ {2, 4, 6}`, `α=0,6` (`configs/seq2seq_beam{2,4,6}.json`):
 
 ```bash
-python scripts/predict_seq2seq.py --checkpoint runs/seq2seq_b16_seed42/best.pt --config configs/seq2seq_beam4.json --split dev --output runs/seq2seq_b16_seed42/dev_beam4_predictions.txt --metrics-output runs/seq2seq_b16_seed42/dev_beam4_metrics.json
+python scripts/predict_seq2seq.py --checkpoint runs/seq2seq_b16_seed42/best.pt --config configs/seq2seq_beam4.json --split dev --batch-size 32 --output runs/seq2seq_b16_seed42/dev_beam4_predictions.txt --metrics-output runs/seq2seq_b16_seed42/dev_beam4_metrics.json
 ```
 
 ### 2. Transformer thu gọn
-- Train trên GPU (`max_train_len=128`, tích lũy gradient batch hiệu dụng 64, Noam warm-up 4.000 bước, label smoothing 0,1) và đánh giá Beam Search `k=4`:
+- Train trên GPU (`max_train_len=128`, tích lũy gradient batch hiệu dụng 64, Noam warm-up 4.000 bước, label smoothing 0,1) và đánh giá công bằng trên GPU FP32 (`--no-amp --batch-size 32`):
 
 ```bash
 python src/train.py --seed 42 --epochs 12
-python scripts/evaluate_model.py --checkpoint checkpoints/transformer-42.pt --config configs/transformer_beam4.json --seed 42 --decoding beam4 --beam-size 4
+python scripts/evaluate_model.py --checkpoint checkpoints/transformer-42.pt --config configs/transformer_beam4.json --seed 42 --batch-size 32 --no-amp
+```
+
+Hoặc chạy lại toàn bộ bảng đối chiếu & sweep `k ∈ {2, 4, 6}` cho cả hai mô hình trên cùng GPU với một lệnh:
+
+```bash
+python scripts/run_stage3_eval.py --device cuda --batch-size 32
 ```
 
 Chi tiết các cấu hình ablation Transformer (`h=2`, bỏ warm-up) xem tại [docs/transformer-handover.md](docs/transformer-handover.md).
@@ -66,47 +72,66 @@ tensorboard --logdir results/tensorboard
 - `scripts/summarize_results.py` tạo `results/runs.csv` và `results/summary.md` chỉ từ file kết quả thật; **không dùng kết quả fixture unit test làm kết quả báo cáo**.
 - Hai mô hình phải dùng cùng dữ liệu, Shared BPE và giao thức chấm; khi so thời gian/tốc độ giải mã cần đo trên **cùng thiết bị và cùng batch size**; báo cáo đúng số seed thực tế (đối chiếu chính và demo của nhóm sử dụng **Seed 42**).
 
-## Kết quả đối chiếu (Seed 42)
-| Mô hình / Biến thể | Giải mã | Seed | Dev BLEU | Test BLEU | Tham số |
+## Kết quả đối chiếu công bằng trên Tesla T4 (Seed 42, `batch_size=32`, `FP32`)
+| Mô hình / Biến thể | Giải mã | Dev BLEU | Test BLEU | Tốc độ Test (câu/giây) | Tham số |
 |---|---|---:|---:|---:|---:|
-| Seq2seq BiLSTM + Bahdanau | Greedy | 42 | 19,36 | 21,28 | 10.805.672 |
-| Seq2seq BiLSTM + Bahdanau | Beam4 (`k=4, α=0,6`) | 42 | 20,92 | 23,00 | 10.805.672 |
-| Transformer thu gọn (`h=4`) | Greedy | 42 | 24,24 | 26,97 | 9.818.280 |
-| **Transformer thu gọn (`h=4`)** | **Beam4 (`k=4, α=0,6`)** | **42** | **25,43** | **27,94** | **9.818.280** |
-| Ablation Transformer (`h=2`) | Greedy | 42 | 24,14 | 26,65 | 9.818.280 |
-| Ablation Transformer (Bỏ Warm-up) | Greedy | 42 | 1,57 | 1,96 | 9.818.280 |
+| Seq2seq BiLSTM + Bahdanau | Greedy | 19,36 | 21,29 | 273,61 | 10.805.672 |
+| Seq2seq BiLSTM + Bahdanau | Beam4 (`k=4, α=0,6`) | 20,92 | 23,00 | 179,75 | 10.805.672 |
+| Transformer thu gọn (`h=4`) | Greedy | 24,41 | 27,30 | 76,56 | 9.818.280 |
+| **Transformer thu gọn (`h=4`)** | **Beam4 (`k=4, α=0,6`)** | **25,41** | **27,96** | 19,41 | **9.818.280** |
+| Ablation Transformer (`h=2`) | Greedy | 24,28 | 26,98 | 75,37 | 9.818.280 |
+| Ablation Transformer (Bỏ Warm-up) | Greedy | 1,55 | 1,95 | 65,13 | 9.818.280 |
 
-*Ghi chú phạm vi hiện tại:*
-- Kết quả Seq2seq Beam4 (`20,92 / 23,00`) là bản chạy local trong `runs/seq2seq_b16_seed42/`, chưa đưa vào `results/summary.md` và cần chạy lại cùng GPU với Transformer để ghi đủ tốc độ giải mã (`decode_seconds`) công bằng (cùng với Seq2seq Greedy hiện đang ghi `CPU`).
-- Phần Transformer có thêm bản chạy tham khảo ở seed `123` và `999` (`reports/transformer_multiseed/`), nhưng đối chiếu chính và demo thống nhất dùng **Seed 42**.
+*Ablation Beam Size (`k ∈ {2, 4, 6}` trên tập `dev`, so với mốc `Greedy`):*
+- **Seq2seq:** Greedy `19,36` → Beam2 `20,47` → Beam4 `20,92` → Beam6 `21,07`.
+- **Transformer:** Greedy `24,41` → Beam2 `25,03` → Beam4 **`25,41`** → Beam6 `25,24`.
+
+*Ghi chú phạm vi & thiết lập:*
+- Toàn bộ bảng kết quả Seed 42 ở trên đều đã đánh giá đồng nhất trên **cùng GPU `Tesla T4`, `batch_size=32`, `FP32`, bật CUDA warm-up**.
+- Về phần cứng huấn luyện: Seq2seq train trên Tesla T4 (`20.095s`, epoch 14), Transformer train trên RTX 4050 Laptop 6GB (`12.712s`, epoch 12, lọc `len ≤ 128` giữ `99,74%` tập `train`); khi đối chiếu suy luận, hai checkpoint đều được đưa lên cùng Tesla T4. Chi tiết đối chiếu thiết lập kỹ thuật xem tại [docs/transformer-handover.md](docs/transformer-handover.md).
 
 Xem chi tiết tại [bảng tổng kết](results/summary.md), [bảng chạy chi tiết](results/runs.csv), [báo cáo Seq2seq](reports/seq2seq_b16_seed42/analysis.md), [phân tích lỗi 20 câu & độ dài](reports/error_analysis.md) và [bản nháp báo cáo ACL](reports/draft_report_acl.tex).
 
-## Minh họa Demo & Phân tích
-- **Demo:** Trước khi đưa lên `main`, nhóm sẽ hợp nhất thành **một giao diện Demo chung** cho cả Seq2seq và Transformer (Seed 42). Hiện tại có thể chạy kiểm thử các script phân tích đang có:
+## Minh họa Demo chung & Phân tích
+- **Chạy Demo web so sánh song song Seq2seq và Transformer (Seed 42):**
 
 ```bash
-python scripts/analyze_seq2seq.py --device cpu
-python scripts/error_analysis.py
-python scripts/plot_week4_figures.py
-python scripts/plot_week5_figures.py
+python demo/app.py
 ```
 
-*(Các giao diện demo riêng tạm thời nằm ở `demo/app_seq2seq.py` và `scripts/app.py`, yêu cầu đặt checkpoint Seed 42 tương ứng trước khi chạy).*
+*(Mở trình duyệt tại `http://127.0.0.1:7860`, chọn `Greedy` hoặc `Beam Search` với `k ∈ {2, 4, 6}` để xem đồng thời bản dịch, thời gian giải mã và hai bản đồ attention cùng ẩn `<eos>`).*
 
-## Bàn giao dữ liệu & checkpoint
-`data/`, `runs/`, `checkpoints/`, `results/tensorboard/` và các file `.pt` nằm trong `.gitignore`. Để tái lập suy luận và chạy demo trên Seed 42, cần chuẩn bị dữ liệu theo mục trên và nhận 2 checkpoint ngoài Git:
-- `runs/seq2seq_b16_seed42/best.pt` (Seq2seq LSTM, epoch 14)
-- `checkpoints/transformer-42.pt` (Transformer thu gọn, epoch 12)
+- **Tái tạo phân tích lỗi và toàn bộ biểu đồ:**
 
-Các bản ghi đánh giá và predictions nhỏ trong `reports/seq2seq_b16_seed42/`, `reports/transformer_seed42/` và `results/` được lưu trên Git để đối chiếu hash mà không đưa trọng số lớn vào repository.
+```bash
+python scripts/error_analysis.py
+python scripts/plot_week4_figures.py
+python scripts/plot_week5_figures.py --verify-predictions
+```
+
+## Bàn giao dữ liệu & checkpoint (Seed 42)
+`data/`, `runs/`, `checkpoints/`, và các tệp `.pt` không đưa trực tiếp vào kho Git theo quy định kích thước tệp. Để chạy Web Demo và tái lập đánh giá Seed 42 sau khi `git clone`:
+
+1. Chuẩn bị dữ liệu và BPE: chạy 3 lệnh `download_data.py` → `prepare_data.py` → `train_bpe.py` ở mục cài đặt phía trên.
+2. Tải **2 tệp checkpoint Seed 42** từ liên kết ngoài (Google Drive / GitHub Release) và đặt đúng vào hai đường dẫn sau:
+   - `runs/seq2seq_b16_seed42/best.pt` — Seq2seq BiLSTM + Bahdanau (`41,2 MB`, epoch 14)
+   - `checkpoints/transformer-42.pt` — Transformer thu gọn (`122,3 MB`, epoch 12)
+   - **Link tải checkpoint ngoài:** *(Đính kèm link Google Drive / GitHub Release tại đây trước khi nộp cuối kỳ)*
+3. Chạy kiểm tra và khởi động giao diện demo:
+
+```bash
+python -m pytest -q
+python demo/app.py
+```
+
+Các bản ghi đánh giá và predictions nhẹ trong `reports/seq2seq_b16_seed42/`, `reports/transformer_seed42/` và `results/` được lưu trên Git để đối chiếu SHA-256 mà không đưa trọng số lớn vào repository.
 
 ## Cấu trúc thư mục
 - `src/`: dữ liệu, tokenizer, batch, `samplers.py`, `evaluate.py`, mô hình Transformer (`src/models/`) và Seq2seq (`src/models/seq2seq/`, `src/inference/`, `src/analysis/`).
-- `scripts/`: tải/chuẩn bị dữ liệu, học BPE, train/predict/đánh giá, phân tích, vẽ biểu đồ và tổng hợp `summarize_results.py`.
-- `demo/`: giao diện demo web Gradio (sẽ hợp nhất thành demo chung cho cả 2 mô hình trước khi đưa lên `main`).
-- `configs/`: nguồn dữ liệu/checksum, cấu hình Seq2seq (`seq2seq.json`, `seq2seq_beam4.json`) và Transformer (`transformer*.json`).
+- `scripts/`: tải/chuẩn bị dữ liệu, học BPE, train/predict/đánh giá (`run_stage3_eval.py`), phân tích, vẽ biểu đồ và tổng hợp `summarize_results.py`.
+- `demo/`: giao diện demo web Gradio hợp nhất (`demo/app.py`) so sánh song song Seq2seq và Transformer (Seed 42).
+- `configs/`: nguồn dữ liệu/checksum, cấu hình Seq2seq (`seq2seq*.json`) và Transformer (`transformer*.json`).
 - `docs/`: tài liệu bàn giao kỹ thuật (`data-and-evaluation.md`, `transformer-handover.md`).
-- `reports/`: thống kê dữ liệu/BPE, bản ghi khóa test (`seq2seq_b16_seed42/`, `transformer_seed42/`, `transformer_multiseed/`), phân tích lỗi, biểu đồ và báo cáo ACL.
-- `results/`: bảng tổng hợp (`summary.md`, `runs.csv`), các tệp dự đoán và log TensorBoard.
-- `tests/`: kiểm thử đơn vị bằng fixture nhỏ (`104` test cases; CI chạy CPU không cần tải corpus).
+- `reports/`: thống kê dữ liệu/BPE, bản ghi khóa test Seed 42 (`seq2seq_b16_seed42/`, `transformer_seed42/`), phân tích lỗi, biểu đồ và báo cáo ACL.
+- `results/`: bảng tổng hợp (`summary.md`, `runs.csv`), các tệp dự đoán Seed 42 và log TensorBoard.
+- `tests/`: kiểm thử đơn vị bằng fixture nhỏ (`132` test cases; CI chạy CPU không cần tải corpus).

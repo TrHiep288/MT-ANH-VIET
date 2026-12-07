@@ -10,24 +10,14 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.error_analysis import main as error_analysis_main
-from scripts.plot_week4_figures import (
-    load_history,
-    load_score,
-    plot_bleu_curve,
-    plot_decoding_comparison,
-    plot_loss_curves,
-)
-from scripts.plot_week5_figures import (
-    plot_ablation_comparison,
-    plot_beam_sweep,
-    plot_length_bleu,
-    plot_seq2seq_vs_transformer_dev_bleu,
-    strip_eos_attention,
-)
-from src.data import write_json, write_lines
+from src.data import read_json, write_json, write_lines
+
+pytestmark = pytest.mark.filterwarnings("ignore::UserWarning")
 
 
 def test_load_score_and_history_validate_real_files(tmp_path):
+    pytest.importorskip("matplotlib")
+    from scripts.plot_week4_figures import load_history, load_score
     with pytest.raises(FileNotFoundError):
         load_score(tmp_path / "missing.json")
     with pytest.raises(FileNotFoundError):
@@ -49,6 +39,17 @@ def test_load_score_and_history_validate_real_files(tmp_path):
 
 
 def test_plot_scripts_read_dynamic_json_and_generate_pngs(tmp_path):
+    pytest.importorskip("matplotlib")
+    from scripts.plot_week4_figures import (
+        plot_bleu_curve,
+        plot_decoding_comparison,
+        plot_loss_curves,
+    )
+    from scripts.plot_week5_figures import (
+        plot_ablation_comparison,
+        plot_beam_sweep,
+        plot_seq2seq_vs_transformer_dev_bleu,
+    )
     tr_hist = tmp_path / "tr_hist.json"
     seq_hist = tmp_path / "seq_hist.json"
     write_json(
@@ -110,6 +111,8 @@ def test_plot_scripts_read_dynamic_json_and_generate_pngs(tmp_path):
 
 
 def test_strip_eos_attention_drops_eos_without_renormalizing():
+    pytest.importorskip("matplotlib")
+    from scripts.plot_week5_figures import strip_eos_attention
     src = ["And", "I", "was", "scared", ".", "<eos>"]
     tgt = ["Và", "tôi", "sợ", ".", "<eos>"]
     mat = np.array(
@@ -130,8 +133,8 @@ def test_strip_eos_attention_drops_eos_without_renormalizing():
 
 
 def test_error_analysis_supports_four_systems_and_length_plot(tmp_path, monkeypatch):
+    from src.data import prepare, sha256
     from src.tokenizer import train_bpe
-    from src.data import prepare
 
     data = tmp_path / "data"
     train_pairs = [
@@ -196,6 +199,9 @@ def test_error_analysis_supports_four_systems_and_length_plot(tmp_path, monkeypa
     md_text = out_md.read_text(encoding="utf-8")
     assert "Seq2seq Beam4" in md_text
 
+    pytest.importorskip("matplotlib")
+    from scripts.plot_week5_figures import plot_length_bleu
+
     plot_length_bleu(out_json, tmp_path / "length_4bar.png")
     assert (tmp_path / "length_4bar.png").stat().st_size > 0
 
@@ -229,7 +235,6 @@ def test_run_stage3_preflight_and_bundle_helpers(tmp_path):
     fake_bundle = tmp_path / "bundle.zip"
     (seq_rep / "should_ignore.pt").write_bytes(b"weights")
     (seq_rep / "test_score.json").write_text('{"bleu": 21.28}', encoding="utf-8")
-    # Chỉ nén thư mục con giả lập tương đối với ROOT nếu nằm dưới ROOT; dùng reports thật ở ROOT khi kiểm tra tích hợp
     tr_rep = ROOT / "reports/transformer_seed42"
     res_dir = ROOT / "results"
     if tr_rep.is_dir() and res_dir.is_dir():

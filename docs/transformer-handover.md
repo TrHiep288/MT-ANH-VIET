@@ -1,6 +1,6 @@
 # Bàn giao mô hình Transformer & phân tích đối chiếu — Ngô Trọng Hiệp (24022325)
 
-Tài liệu này bàn giao chi tiết phần kiến trúc Transformer, các lượt huấn luyện đa seed, thí nghiệm triệt tiêu (Ablation Study), phân tích đối chiếu với baseline Seq2seq BiLSTM + Bahdanau Attention (Lương Quang Hoàng) và hướng dẫn tái lập/chạy demo.
+Tài liệu này bàn giao chi tiết phần kiến trúc Transformer (Seed 42), thí nghiệm triệt tiêu (Ablation Study), phân tích đối chiếu công bằng với baseline Seq2seq BiLSTM + Bahdanau Attention (Lương Quang Hoàng) và hướng dẫn tái lập/chạy demo.
 
 ## 1. Phạm vi và giao diện dùng chung
 
@@ -14,68 +14,75 @@ Transformer tuân thủ hoàn toàn giao diện dữ liệu và chấm điểm t
 - **Module mô hình (`src/models/`):** `embeddings.py` (Sinusoidal Positional Encoding + shared embedding), `attention.py` (Multi-Head Self/Cross Attention), `feedforward.py`, `encoder.py`, `decoder.py`, `transformer.py`.
   - Cấu hình chuẩn (`configs/transformer.json`): `3` tầng Encoder, `3` tầng Decoder, $d_{\text{model}}=256$, $h=4$, $d_{\text{ff}}=1024$, `dropout=0.1`, chia sẻ trọng số Embedding giữa Encoder và Decoder (`generator` tách riêng) → **`9.818.280` tham số**.
 - **Huấn luyện (`src/train.py`):** Adam + Noam warm-up (`4000` steps), Label Smoothing `0.1`, FP16 AMP, `batch_size=32`, `gradient_accumulation_steps=2` (batch hiệu dụng `64`), hỗ trợ `--resume`, `--run-name` (tự tách tên run theo config), `--decoding beam4` và log TensorBoard vào `results/tensorboard/`.
-- **Đánh giá & Suy luận:** `scripts/evaluate_model.py` (hỗ trợ Greedy và Beam Search `k ∈ {2, 4, 6}, alpha=0.6`, tùy chọn `--no-amp`, `--dev-only`, `--no-warmup` từ checkpoint có sẵn theo quy trình `dev -> freeze -> test`), `scripts/translate.py` (CLI dịch một câu), `scripts/app.py` (Gradio Web UI tạm thời kèm biểu đồ Cross-Attention).
+- **Đánh giá & Suy luận:** `scripts/evaluate_model.py` (hỗ trợ Greedy và Beam Search `k ∈ {2, 4, 6}, alpha=0.6`, tùy chọn `--no-amp`, `--dev-only`, `--no-warmup` từ checkpoint có sẵn theo quy trình `dev -> freeze -> test`), `scripts/run_stage3_eval.py` (đánh giá đồng nhất hai mô hình trên cùng GPU), `scripts/translate.py` (CLI dịch một câu), `demo/app.py` (Gradio Web UI thống nhất so sánh song song Seq2seq và Transformer qua `TransformerPredictor`).
 - **Phân tích & Biểu đồ:** `scripts/error_analysis.py`, `scripts/plot_week4_figures.py`, `scripts/plot_week5_figures.py`, `scripts/summarize_results.py`.
 
-## 3. Kết quả thực nghiệm trên RTX 4050 Laptop (6 GB VRAM)
+## 3. Kết quả đối chiếu công bằng trên Tesla T4 (Seed 42, `batch_size=32`, `FP32`)
 
-| Cấu hình | Giải mã | Seed | Dev BLEU (`tst2012`) | Test BLEU (`tst2013`) | Tốc độ Test (câu/giây) | Config |
+Toàn bộ bảng đối chiếu chính thống nhất sử dụng **Seed 42**, sau khi chuẩn hóa mặt nạ 3D trong `Transformer.decode`, chặn sinh `PAD`/`BOS` và chạy lại phần giải mã/đánh giá trên **cùng GPU `Tesla T4`, `batch_size=32`, `FP32`, bật CUDA warm-up** (khớp 100% với [README.md](../README.md) và [results/summary.md](../results/summary.md)):
+
+| Cấu hình / Mô hình | Giải mã | Dev BLEU (`tst2012`) | Test BLEU (`tst2013`) | Tốc độ Test (câu/giây) | Tham số | Config |
 |---|---|---:|---:|---:|---:|---|
-| Seq2seq BiLSTM (Hoàng) | Greedy | 42 | 19,36 | 21,28 | -- (CPU eval) | `configs/seq2seq.json` |
-| Transformer chuẩn ($h=4$) | Greedy | 42 | 24,24 | 26,97 | 77,6 | `configs/transformer.json` |
-| Transformer chuẩn ($h=4$) | Greedy | 123 | 24,30 | 26,94 | 76,5 | `configs/transformer.json` |
-| Transformer chuẩn ($h=4$) | Greedy | 999 | 24,43 | 26,87 | 73,1 | `configs/transformer.json` |
-| **Transformer Greedy (Mean ± Std)** | **Greedy** | **42, 123, 999** | **`24,32 ± 0,10`** | **`26,93 ± 0,05`** | -- | `configs/transformer.json` |
-| Transformer chuẩn ($h=4$) | Beam4 (`k=4, α=0,6`) | 42 | 25,43 | 27,94 | 53,5 | `configs/transformer_beam4.json` |
-| Transformer chuẩn ($h=4$) | Beam4 (`k=4, α=0,6`) | 123 | 25,20 | 27,92 | 52,0 | `configs/transformer_beam4.json` |
-| Transformer chuẩn ($h=4$) | Beam4 (`k=4, α=0,6`) | 999 | **25,58** | **28,03** | 54,8 | `configs/transformer_beam4.json` |
-| **Transformer Beam4 (Mean ± Std)** | **Beam4** | **42, 123, 999** | **`25,40 ± 0,19`** | **`27,96 ± 0,06`** | -- | `configs/transformer_beam4.json` |
-| Ablation: Giảm Head ($h=2$) | Greedy | 42 | 24,14 | 26,65 | 20,9 | `configs/transformer_h2.json` |
-| Ablation: Bỏ Warm-up (`1` step) | Greedy | 42 | 1,57 | 1,96 | 45,3 | `configs/transformer_no_warmup.json` |
+| Seq2seq BiLSTM + Bahdanau | Greedy | 19,36 | 21,29 | 273,61 | 10.805.672 | `configs/seq2seq.json` |
+| Seq2seq BiLSTM + Bahdanau | Beam4 (`k=4, α=0,6`) | 20,92 | 23,00 | 179,75 | 10.805.672 | `configs/seq2seq_beam4.json` |
+| Transformer thu gọn (`h=4`) | Greedy | 24,41 | 27,30 | 76,56 | 9.818.280 | `configs/transformer.json` |
+| **Transformer thu gọn (`h=4`)** | **Beam4 (`k=4, α=0,6`)** | **25,41** | **27,96** | 19,41 | **9.818.280** | `configs/transformer_beam4.json` |
+| Ablation Transformer (`h=2`) | Greedy | 24,28 | 26,98 | 75,37 | 9.818.280 | `configs/transformer_h2.json` |
+| Ablation Transformer (Bỏ Warm-up) | Greedy | 1,55 | 1,95 | 65,13 | 9.818.280 | `configs/transformer_no_warmup.json` |
 
-*(Ghi chú: BLEU là corpus SacreBLEU `tokenize=13a`, phân biệt hoa/thường; `Std` là sample standard deviation qua 3 seed. Lưu ý sau bản vá mask 3D và chặn `PAD`/`BOS` khi giải mã trong Chặng 2, các con số Transformer Seed 42 ở bảng trên sẽ được chấm lại từ checkpoint gốc ở Chặng 3 cùng sweep `beam_size ∈ {2, 4, 6}` để đồng nhất với mã nguồn cuối.)*
+*Ablation Beam Size trên tập `dev` (Seed 42, Tesla T4, so với mốc `Greedy`):*
+- **Seq2seq:** Greedy `19,36` → Beam2 `20,47` → Beam4 `20,92` → Beam6 `21,07`.
+- **Transformer:** Greedy `24,41` → Beam2 `25,03` → Beam4 **`25,41`** → Beam6 `25,24`.
 
-## 4. Danh mục tệp bàn giao
+*(BLEU là corpus SacreBLEU `tokenize=13a`, phân biệt hoa/thường. Phần cứng huấn luyện: Seq2seq train trên Tesla T4 (`20.095s`, epoch 14); Transformer train trên RTX 4050 Laptop 6GB (`12.712s`, epoch 12) trước khi đưa cả hai checkpoint về cùng Tesla T4 để chấm điểm & đo tốc độ suy luận công bằng.)*
 
-### 4.1. Các tệp có sẵn trên Git (để đối chiếu & viết báo cáo)
-- **Bản ghi JSON điểm & selection khóa test:**
-  - `reports/transformer_seed42/` (`scores/` và `selections/`): 12 tệp JSON cho Seed 42 (Greedy, Beam4, Ablation `h2`, Ablation `no_warmup`).
-  - `reports/transformer_multiseed/` (`scores/` và `selections/`): 12 tệp JSON cho Seed `123` và Seed `999` (Greedy và Beam4).
+## 4. Đối chiếu thiết lập thực tế giữa 2 nhánh mô hình (Tài liệu thống nhất vấn đáp)
+
+| Khía cạnh | Seq2seq BiLSTM + Bahdanau | Transformer thu gọn (`h=4`) | Lý do / Hệ quả cần nắm |
+|---|---|---|---|
+| **Embedding sharing** | `share_embeddings=false` | `share_embeddings=true` | Transformer dùng chung embedding EN/VI tiết kiệm `8.360 × 256 = 2.140.160` tham số (`9,82M` tổng thể so với `10,81M` của Seq2seq, nhưng phần lõi Transformer thực tế nhiều hơn ~`1,15M` tham số). |
+| **Hàm loss & Label Smoothing** | Cross-Entropy (`label_smoothing=0,0`) | Cross-Entropy (`label_smoothing=0,1`) | Label Smoothing giúp Transformer giảm tự tin thái quá và cải thiện khái quát hóa; cần ghi nhận khác biệt này trong *Limitations*. |
+| **Lọc câu dài khi train** | Giữ đủ `132.137` câu (`max_train_length=null`) | Lọc `len ≤ 128`, còn `131.796` câu (`99,74%`) | Tránh tràn VRAM 6GB khi train trên RTX 4050; tập `dev` (`1.553`) và `test` (`1.268`) giữ nguyên 100% ở cả hai mô hình. |
+| **Gom batch & hiệu dụng** | `BucketBatchSampler`, `batch_size=16` | `shuffle=True`, `batch_size=32 × 2 = 64` | Độ dài bucket giảm padding cho RNN tuần tự; Transformer tận dụng tích lũy gradient để đạt batch hiệu dụng 64 khớp cấu hình Noam. |
+| **Giới hạn sinh `beam4`** | `max_new_tokens=149` | `max_len=150` | Lệch 1 token ở `configs/seq2seq_beam4.json` được giữ nguyên để bảo toàn mã băm `config_sha256` đã khóa (`efa9e077d7e1`). |
+| **Tốc độ suy luận trên T4** | Greedy `273,61` / Beam4 `179,75` câu/s | Greedy `76,56` / Beam4 `19,41` câu/s | Transformer chỉ song song khi **huấn luyện**; lúc **suy luận tự hồi quy** cài đặt hiện chưa dùng **KV-Cache**, nên mỗi bước phải tính lại Self-Attention cho toàn bộ chuỗi đã sinh `1..t`, khiến chậm hơn LSTM vốn chỉ truyền trạng thái `(h_t, c_t)`. |
+
+## 5. Danh mục tệp bàn giao (Seed 42)
+
+### 5.1. Các tệp có sẵn trên Git (để đối chiếu & viết báo cáo)
+- **Bản ghi JSON điểm & selection khóa test (Seed 42):**
+  - `reports/transformer_seed42/` (`scores/` và `selections/`): 14 tệp JSON cho Seed 42 (Greedy, Beam 2/4/6, Ablation `h2`, Ablation `no_warmup`).
+  - `reports/seq2seq_b16_seed42/`: đầy đủ bản ghi khóa test Seed 42 cho Greedy và Beam 2/4/6.
 - **Bảng tổng hợp & bản dịch xuất ra:**
   - `results/summary.md`, `results/runs.csv`.
-  - Các tệp bản dịch `.dev.txt` / `.test.txt` trong `results/` cho `transformer-{42,123,999}`, `transformer-{42,123,999}-beam4`, `transformer_h2-42`, `transformer_no_warmup-42`.
+  - Các tệp bản dịch `.dev.txt` / `.test.txt` trong `results/` cho `transformer-42` (Greedy, Beam 2/4/6), `transformer_h2-42` và `transformer_no_warmup-42`.
 - **Phân tích lỗi, biểu đồ & báo cáo LaTeX:**
-  - `reports/error_analysis.md`, `reports/error_analysis_stats.json` (đối chiếu 3 hệ thống trên 5 nhóm độ dài và 20 câu test cố định).
-  - `reports/figures/`: `loss_curves.png`, `bleu_curve.png`, `decoding_comparison.png`, `length_bleu.png`, `ablation_comparison.png`, `seq2seq_vs_transformer_bleu.png`, `attention_heatmap_sample.png` và 3 heatmap đối chiếu 1–1 với Seq2seq trên cùng câu test: `transformer_attention_{0571,0141,0319}.png`.
+  - `reports/error_analysis.md`, `reports/error_analysis_stats.json` (đối chiếu 4 hệ thống Seq2seq Greedy/Beam4 và Transformer Greedy/Beam4 trên 3/5 nhóm độ dài và 20 câu test cố định).
+  - `reports/figures/`: `loss_curves.png`, `bleu_curve.png`, `decoding_comparison.png`, `beam_sweep.png`, `length_bleu.png`, `ablation_comparison.png`, `seq2seq_vs_transformer_bleu.png`, `attention_heatmap_sample.png` và 3 heatmap đối chiếu 1–1 với Seq2seq trên cùng câu test: `transformer_attention_{0571,0141,0319}.png`.
   - `reports/draft_report_acl.tex` & `reports/references.bib`.
 
-### 4.2. Các tệp nặng nằm trong `.gitignore` (bàn giao riêng qua Drive nếu cần)
-- `checkpoints/transformer-42.pt`, `checkpoints/transformer-123.pt`, `checkpoints/transformer-999.pt` (~128 MB/tệp).
-- `checkpoints/transformer_h2-42.pt`, `checkpoints/transformer_no_warmup-42.pt` (~128 MB/tệp).
-- `results/tensorboard/transformer-{42,123,999}` và 2 thư mục ablation.
+### 5.2. Các tệp nặng nằm trong `.gitignore` (bàn giao qua link ngoài)
+- `checkpoints/transformer-42.pt` (~`122,3 MB` — checkpoint chính cho đánh giá & Web Demo Seed 42).
+- `checkpoints/transformer_h2-42.pt`, `checkpoints/transformer_no_warmup-42.pt` (~`122,3 MB`/tệp — dùng nếu cần chạy lại ablation).
+- `runs/seq2seq_b16_seed42/best.pt` (~`41,2 MB` — checkpoint Seq2seq Seed 42 cho đánh giá & Web Demo).
 
-## 5. Lệnh tái lập và kiểm chứng nhanh
+## 6. Lệnh tái lập và kiểm chứng nhanh (Seed 42)
 
 ```bash
-# 1. Huấn luyện đa seed và đánh giá Beam4
+# 1. Huấn luyện Transformer chuẩn & 2 cấu hình Ablation (Seed 42)
 python src/train.py --seed 42 --epochs 12
-python src/train.py --seed 123 --epochs 12
-python src/train.py --seed 999 --epochs 12
-python scripts/evaluate_model.py --checkpoint checkpoints/transformer-42.pt --config configs/transformer_beam4.json --seed 42 --decoding beam4 --beam-size 4
-python scripts/evaluate_model.py --checkpoint checkpoints/transformer-123.pt --config configs/transformer_beam4.json --seed 123 --decoding beam4 --beam-size 4
-python scripts/evaluate_model.py --checkpoint checkpoints/transformer-999.pt --config configs/transformer_beam4.json --seed 999 --decoding beam4 --beam-size 4
-
-# 2. Ablation
 python src/train.py --config configs/transformer_h2.json --seed 42 --epochs 12
 python src/train.py --config configs/transformer_no_warmup.json --seed 42 --epochs 10
 
-# 3. Tổng hợp bảng, phân tích lỗi & biểu đồ
-python scripts/summarize_results.py --results reports/seq2seq_b16_seed42/test_score.json reports/transformer_seed42/scores/transformer-42.test.json reports/transformer_multiseed/scores/transformer-123.test.json reports/transformer_multiseed/scores/transformer-999.test.json reports/transformer_seed42/scores/transformer-42-beam4.test.json reports/transformer_multiseed/scores/transformer-123-beam4.test.json reports/transformer_multiseed/scores/transformer-999-beam4.test.json reports/transformer_seed42/scores/transformer_h2-42.test.json reports/transformer_seed42/scores/transformer_no_warmup-42.test.json --output-dir results
+# 2. Chạy lại toàn bộ bảng đối chiếu công bằng & sweep k ∈ {2, 4, 6} trên cùng GPU
+python scripts/run_stage3_eval.py --device cuda --batch-size 32
+
+# 3. Phân tích lỗi & tái tạo toàn bộ biểu đồ
 python scripts/error_analysis.py
 python scripts/plot_week4_figures.py
-python scripts/plot_week5_figures.py
+python scripts/plot_week5_figures.py --verify-predictions
 
-# 4. Chạy demo trực tiếp (yêu cầu đã đặt checkpoint vào checkpoints/)
+# 4. Chạy demo web hợp nhất Seed 42 (yêu cầu đã đặt best.pt và transformer-42.pt)
 python scripts/translate.py --text "I love studying deep learning and neural networks ." --decoding beam --beam-size 4
-python scripts/app.py
+python demo/app.py
 ```
