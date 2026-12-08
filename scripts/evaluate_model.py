@@ -116,7 +116,7 @@ def main(argv=None):
         share_embeddings=config.get("share_embeddings", True),
     ).to(device)
 
-    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
+    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=True)
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
     total_params = model.count_parameters()

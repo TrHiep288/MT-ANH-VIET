@@ -64,7 +64,7 @@ class TransformerPredictor:
         verify_manifest(data_dir)
         tokenizer = SharedTokenizer(data_dir / "bpe")
 
-        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
         if not isinstance(checkpoint, dict) or not isinstance(checkpoint.get("model_state_dict"), dict):
             raise ValueError("Checkpoint Transformer phải chứa model_state_dict hợp lệ")
 

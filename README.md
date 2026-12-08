@@ -127,11 +127,11 @@ python demo/app.py
 Các bản ghi đánh giá và predictions nhẹ trong `reports/seq2seq_b16_seed42/`, `reports/transformer_seed42/` và `results/` được lưu trên Git để đối chiếu SHA-256 mà không đưa trọng số lớn vào repository.
 
 ## Cấu trúc thư mục
-- `src/`: dữ liệu, tokenizer, batch, `samplers.py`, `evaluate.py`, mô hình Transformer (`src/models/`) và Seq2seq (`src/models/seq2seq/`, `src/inference/`, `src/analysis/`).
+- `src/`: dữ liệu, tokenizer, batch, `samplers.py`, `evaluate.py`, mô hình Transformer (`src/models/transformer/`) và Seq2seq (`src/models/seq2seq/`, `src/inference/`, `src/analysis/`).
 - `scripts/`: tải/chuẩn bị dữ liệu, học BPE, train/predict/đánh giá (`run_stage3_eval.py`), phân tích, vẽ biểu đồ và tổng hợp `summarize_results.py`.
 - `demo/`: giao diện demo web Gradio hợp nhất (`demo/app.py`) so sánh song song Seq2seq và Transformer (Seed 42).
 - `configs/`: nguồn dữ liệu/checksum, cấu hình Seq2seq (`seq2seq*.json`) và Transformer (`transformer*.json`).
 - `docs/`: tài liệu bàn giao kỹ thuật (`data-and-evaluation.md`, `transformer-handover.md`).
 - `reports/`: thống kê dữ liệu/BPE, bản ghi khóa test Seed 42 (`seq2seq_b16_seed42/`, `transformer_seed42/`), phân tích lỗi và biểu đồ.
 - `results/`: bảng tổng hợp (`summary.md`, `runs.csv`), các tệp dự đoán Seed 42 và log TensorBoard.
-- `tests/`: kiểm thử đơn vị bằng fixture nhỏ (`133` test cases; CI chạy CPU không cần tải corpus).
+- `tests/`: kiểm thử đơn vị bằng fixture nhỏ (`135` test cases; CI chạy CPU không cần tải corpus).

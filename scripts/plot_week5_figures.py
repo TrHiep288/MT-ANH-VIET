@@ -259,7 +259,7 @@ def plot_attention_sample(
         share_embeddings=config.get("share_embeddings", True),
     ).to(resolved_device)
 
-    ckpt = torch.load(checkpoint_path, map_location=resolved_device, weights_only=False)
+    ckpt = torch.load(checkpoint_path, map_location=resolved_device, weights_only=True)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
     ckpt_epoch = ckpt.get("epoch", "?")
