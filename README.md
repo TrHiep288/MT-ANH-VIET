@@ -90,7 +90,7 @@ tensorboard --logdir results/tensorboard
 - Toàn bộ bảng kết quả Seed 42 ở trên đều đã đánh giá đồng nhất trên **cùng GPU `Tesla T4`, `batch_size=32`, `FP32`, bật CUDA warm-up**.
 - Về phần cứng huấn luyện: Seq2seq train trên Tesla T4 (`20.095s`, epoch 14), Transformer train trên RTX 4050 Laptop 6GB (`12.712s`, epoch 12, lọc `len ≤ 128` giữ `99,74%` tập `train`); khi đối chiếu suy luận, hai checkpoint đều được đưa lên cùng Tesla T4. Chi tiết đối chiếu thiết lập kỹ thuật xem tại [docs/transformer-handover.md](docs/transformer-handover.md).
 
-Xem chi tiết tại [bảng tổng kết](results/summary.md), [bảng chạy chi tiết](results/runs.csv), [báo cáo Seq2seq](reports/seq2seq_b16_seed42/analysis.md), [phân tích lỗi 20 câu & độ dài](reports/error_analysis.md) và [bản nháp báo cáo ACL](reports/draft_report_acl.tex).
+Xem chi tiết tại [bảng tổng kết](results/summary.md), [bảng chạy chi tiết](results/runs.csv), [báo cáo Seq2seq](reports/seq2seq_b16_seed42/analysis.md) và [phân tích lỗi 20 câu & độ dài](reports/error_analysis.md).
 
 ## Minh họa Demo chung & Phân tích
 - **Chạy Demo web so sánh song song Seq2seq và Transformer (Seed 42):**
@@ -132,6 +132,6 @@ Các bản ghi đánh giá và predictions nhẹ trong `reports/seq2seq_b16_seed
 - `demo/`: giao diện demo web Gradio hợp nhất (`demo/app.py`) so sánh song song Seq2seq và Transformer (Seed 42).
 - `configs/`: nguồn dữ liệu/checksum, cấu hình Seq2seq (`seq2seq*.json`) và Transformer (`transformer*.json`).
 - `docs/`: tài liệu bàn giao kỹ thuật (`data-and-evaluation.md`, `transformer-handover.md`).
-- `reports/`: thống kê dữ liệu/BPE, bản ghi khóa test Seed 42 (`seq2seq_b16_seed42/`, `transformer_seed42/`), phân tích lỗi, biểu đồ và báo cáo ACL.
+- `reports/`: thống kê dữ liệu/BPE, bản ghi khóa test Seed 42 (`seq2seq_b16_seed42/`, `transformer_seed42/`), phân tích lỗi và biểu đồ.
 - `results/`: bảng tổng hợp (`summary.md`, `runs.csv`), các tệp dự đoán Seed 42 và log TensorBoard.
 - `tests/`: kiểm thử đơn vị bằng fixture nhỏ (`133` test cases; CI chạy CPU không cần tải corpus).

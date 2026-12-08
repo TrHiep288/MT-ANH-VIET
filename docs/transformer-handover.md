@@ -56,10 +56,9 @@ Toàn bộ bảng đối chiếu chính thống nhất sử dụng **Seed 42**, 
 - **Bảng tổng hợp & bản dịch xuất ra:**
   - `results/summary.md`, `results/runs.csv`.
   - Các tệp bản dịch `.dev.txt` / `.test.txt` trong `results/` cho `transformer-42` (Greedy, Beam 2/4/6), `transformer_h2-42` và `transformer_no_warmup-42`.
-- **Phân tích lỗi, biểu đồ & báo cáo LaTeX:**
+- **Phân tích lỗi & biểu đồ:**
   - `reports/error_analysis.md`, `reports/error_analysis_stats.json` (đối chiếu 4 hệ thống Seq2seq Greedy/Beam4 và Transformer Greedy/Beam4 trên 3/5 nhóm độ dài và 20 câu test cố định).
   - `reports/figures/`: `loss_curves.png`, `bleu_curve.png`, `decoding_comparison.png`, `beam_sweep.png`, `length_bleu.png`, `ablation_comparison.png`, `seq2seq_vs_transformer_bleu.png`, `attention_heatmap_sample.png` và 3 heatmap đối chiếu 1–1 với Seq2seq trên cùng câu test: `transformer_attention_{0571,0141,0319}.png`.
-  - `reports/draft_report_acl.tex` & `reports/references.bib`.
 
 ### 5.2. Các tệp nặng nằm trong `.gitignore` (bàn giao qua link ngoài)
 - `checkpoints/transformer-42.pt` (~`122,3 MB` — checkpoint chính cho đánh giá & Web Demo Seed 42).
