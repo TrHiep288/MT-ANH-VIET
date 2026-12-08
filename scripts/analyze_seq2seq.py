@@ -37,7 +37,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--predictions",
         type=Path,
-        default=ROOT / "runs/seq2seq_b16_seed42/test_predictions.txt",
+        default=ROOT / "reports/seq2seq_b16_seed42/test_predictions.txt",
     )
     parser.add_argument(
         "--output-dir",

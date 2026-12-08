@@ -30,7 +30,7 @@ runs/
 # Experiment results
 results/runs/
 results/selections/
-results/tensorboard/
+# results/tensorboard/ được giữ trên Git để lưu log TensorBoard Seed 42
 
 # IDE
 .vscode/

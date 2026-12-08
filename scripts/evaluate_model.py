@@ -121,7 +121,9 @@ def main(argv=None):
     model.eval()
     total_params = model.count_parameters()
 
-    run_stem = args.checkpoint.stem if str(args.seed) in args.checkpoint.stem else f"transformer-{args.seed}"
+    stem = args.checkpoint.stem
+    seed_str = str(args.seed)
+    run_stem = stem if stem == seed_str or stem.endswith((f"-{seed_str}", f"_{seed_str}")) else f"transformer-{seed_str}"
     train_seconds = _resolve_train_seconds(checkpoint, args.results_dir, run_stem, args.seed)
 
     if decoding == "beam":

@@ -17,6 +17,8 @@ def export_tensorboard(history_path: Path, tb_dir: Path) -> int:
         raise ValueError(f"Lịch sử huấn luyện không hợp lệ: {history_path}")
 
     tb_dir.mkdir(parents=True, exist_ok=True)
+    for old_event in tb_dir.glob("events.out.tfevents.*"):
+        old_event.unlink()
     writer = SummaryWriter(log_dir=str(tb_dir))
     try:
         for row in history:
