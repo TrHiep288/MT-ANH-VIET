@@ -6,9 +6,9 @@ import torch
 import torch.nn as nn
 
 from src.tokenizer import PAD
-from src.models.embeddings import PositionalEncoding
-from src.models.attention import MultiHeadAttention
-from src.models.feedforward import PositionwiseFeedForward
+from .embeddings import PositionalEncoding
+from .attention import MultiHeadAttention
+from .feedforward import PositionwiseFeedForward
 
 
 class EncoderLayer(nn.Module):

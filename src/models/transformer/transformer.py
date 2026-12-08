@@ -1,8 +1,8 @@
 """Mô hình Transformer hoàn chỉnh cho bài toán Dịch máy Anh - Việt (MT-ANH-VIET - Đề tài 8).
 
 Ghép nối các module:
-- TransformerEncoder (src.models.encoder)
-- TransformerDecoder (src.models.decoder)
+- TransformerEncoder (src.models.transformer.encoder)
+- TransformerDecoder (src.models.transformer.decoder)
 - Đầu phát sinh xác suất từ vựng (Generator Linear Layer)
 - Các thuật toán giải mã suy luận: Greedy Search và Beam Search.
 """
@@ -12,8 +12,8 @@ import torch
 import torch.nn as nn
 
 from src.tokenizer import PAD, BOS, EOS
-from src.models.encoder import TransformerEncoder
-from src.models.decoder import TransformerDecoder
+from .encoder import TransformerEncoder
+from .decoder import TransformerDecoder
 
 
 class Transformer(nn.Module):
