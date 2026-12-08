@@ -51,7 +51,7 @@ python scripts/predict_seq2seq.py --checkpoint runs/seq2seq_b16_seed42/best.pt -
 - Train trên GPU (`max_train_len=128`, tích lũy gradient batch hiệu dụng 64, Noam warm-up 4.000 bước, label smoothing 0,1) và đánh giá công bằng trên GPU FP32 (`--no-amp --batch-size 32`):
 
 ```bash
-python src/train.py --seed 42 --epochs 12
+python src/train_transformer.py --seed 42 --epochs 12
 python scripts/evaluate_model.py --checkpoint checkpoints/transformer-42.pt --config configs/transformer_beam4.json --seed 42 --batch-size 32 --no-amp
 ```
 

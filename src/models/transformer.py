@@ -12,11 +12,8 @@ import torch
 import torch.nn as nn
 
 from src.tokenizer import PAD, BOS, EOS
-from src.models.embeddings import PositionalEncoding
-from src.models.attention import MultiHeadAttention
-from src.models.feedforward import PositionwiseFeedForward
-from src.models.encoder import EncoderLayer, TransformerEncoder
-from src.models.decoder import DecoderLayer, TransformerDecoder
+from src.models.encoder import TransformerEncoder
+from src.models.decoder import TransformerDecoder
 
 
 class Transformer(nn.Module):

@@ -243,3 +243,19 @@ def test_run_stage3_preflight_and_bundle_helpers(tmp_path):
             names = zf.namelist()
             assert any(name.endswith("test_score.json") for name in names)
             assert not any(name.endswith(".pt") for name in names)
+
+
+def test_plot_attention_sample_handles_missing_data_gracefully(tmp_path):
+    pytest.importorskip("matplotlib")
+    from scripts.plot_week5_figures import plot_attention_sample
+
+    missing_ckpt = tmp_path / "missing.pt"
+    missing_data = tmp_path / "no_data"
+    cfg = tmp_path / "cfg.json"
+    write_json(cfg, {"d_model": 32})
+
+    # Không crash khi thiếu checkpoint hoặc thiếu thư mục data/bpe
+    plot_attention_sample(missing_ckpt, cfg, missing_data, tmp_path / "out1.png", device="cpu")
+    dummy_ckpt = tmp_path / "dummy.pt"
+    dummy_ckpt.write_bytes(b"placeholder")
+    plot_attention_sample(dummy_ckpt, cfg, missing_data, tmp_path / "out2.png", device="cpu")

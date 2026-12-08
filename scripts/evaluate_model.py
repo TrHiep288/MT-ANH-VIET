@@ -3,17 +3,13 @@
 Hỗ trợ đánh giá Beam Search (beam_size=4) hoặc Greedy Decoding, tự động khóa selection và cập nhật bảng tổng kết kết quả.
 """
 
-import os
 import sys
 from pathlib import Path
 
 # Thêm thư mục gốc vào sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
-os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
 import argparse
-import time
 import torch
 from torch.utils.data import DataLoader
 
@@ -21,7 +17,7 @@ from src.data import ROOT, read_json, write_lines, sha256
 from src.dataset import TranslationDataset, collate_batch
 from src.models import Transformer
 from src.evaluate import score, freeze
-from src.train import generate_translations
+from src.train_transformer import generate_translations
 from scripts.summarize_results import summarize
 
 FIXED_BEAMS = {"beam2": 2, "beam4": 4, "beam6": 6}
@@ -161,9 +157,6 @@ def main(argv=None):
     dev_speed = len(dev_hyps) / dev_decode_seconds if dev_decode_seconds > 0 else 0.0
     print(f"Dev: {len(dev_hyps)} câu hoàn thành trong {dev_decode_seconds:.2f}s ({dev_speed:.1f} câu/giây)")
 
-    if dev_run_output.exists():
-        dev_run_output.unlink()
-
     score_dev_args = argparse.Namespace(
         split="dev",
         model="transformer",
@@ -188,10 +181,8 @@ def main(argv=None):
         print("\nĐã hoàn tất đánh giá DEV (--dev-only); bỏ qua khóa và chấm TEST.")
         return
 
-    # 2. Khóa Selection
+    # 2. Khóa Selection (tuân thủ write_once của src.evaluate, không unlink ghi đè)
     print("\n[2/3] Đang khóa selection...")
-    if selection_output.exists():
-        selection_output.unlink()
     freeze([str(dev_run_output)], selection_output)
     print(f"-> Đã khóa selection tại {selection_output}")
 
@@ -214,9 +205,6 @@ def main(argv=None):
     write_lines(test_hyp_path, test_hyps)
     test_speed = len(test_hyps) / test_decode_seconds if test_decode_seconds > 0 else 0.0
     print(f"Test: {len(test_hyps)} câu hoàn thành trong {test_decode_seconds:.2f}s ({test_speed:.1f} câu/giây)")
-
-    if test_run_output.exists():
-        test_run_output.unlink()
 
     score_test_args = argparse.Namespace(
         split="test",

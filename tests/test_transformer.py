@@ -224,12 +224,14 @@ def test_cross_attention_weights_shape_normalized_and_ignore_pad():
 
 
 def test_warmup_scheduler_peaks_at_warmup_steps():
-    from src.train import WarmupLRScheduler
+    from src.train_transformer import WarmupLRScheduler
 
     param = torch.nn.Parameter(torch.zeros(1))
     optimizer = torch.optim.SGD([param], lr=1.0)
     scheduler = WarmupLRScheduler(optimizer, d_model=256, warmup_steps=100, peak_lr=5e-4)
 
+    # Tránh spike ở bước đầu: optimizer nhận ngay rate(1) trước khi step đầu chạy
+    assert optimizer.param_groups[0]["lr"] == pytest.approx(scheduler.rate(1), rel=1e-9)
     assert scheduler.rate(100) == pytest.approx(5e-4, rel=1e-9)
     assert scheduler.rate(1) < scheduler.rate(50) < scheduler.rate(100)
     assert scheduler.rate(100) > scheduler.rate(400) > scheduler.rate(1600)
@@ -238,6 +240,75 @@ def test_warmup_scheduler_peaks_at_warmup_steps():
     rate = scheduler.step()
     assert optimizer.param_groups[0]["lr"] == pytest.approx(rate)
     assert scheduler.step_num == 1
+
+
+def test_train_epoch_flushes_max_steps_and_skips_lr_on_amp_overflow():
+    from src.train_transformer import WarmupLRScheduler, train_epoch
+
+    model = _tiny_model()
+    optimizer = torch.optim.Adam(model.parameters(), lr=5e-4)
+    scheduler = WarmupLRScheduler(optimizer, d_model=32, warmup_steps=10, peak_lr=5e-4)
+    criterion = torch.nn.CrossEntropyLoss(ignore_index=PAD)
+
+    batch = {
+        "src": torch.tensor([[5, 6, EOS], [7, 8, EOS]]),
+        "tgt_in": torch.tensor([[BOS, 10, 11], [BOS, 12, 13]]),
+        "tgt_out": torch.tensor([[10, 11, EOS], [12, 13, EOS]]),
+        "src_padding_mask": torch.zeros(2, 3, dtype=torch.bool),
+        "tgt_padding_mask": torch.zeros(2, 3, dtype=torch.bool),
+        "tgt_causal_mask": torch.ones(3, 3, dtype=torch.bool).triu(1),
+    }
+    batches = [batch] * 5
+
+    # max_steps=3 với accum_steps=2 vẫn phải xả bước tích lũy lẻ cuối cùng (step 2 + step 3)
+    _, steps = train_epoch(
+        model=model,
+        dataloader=batches,
+        optimizer=optimizer,
+        scheduler=scheduler,
+        criterion=criterion,
+        device=torch.device("cpu"),
+        vocab_size=model.vocab_size,
+        accum_steps=2,
+        max_steps=3,
+    )
+    assert steps == 3
+    assert scheduler.step_num == 2
+
+    # Giả lập AMP scaler bỏ qua optimizer.step() khi scale giảm -> không tăng scheduler.step_num
+    class DummyOverflowScaler:
+        def __init__(self):
+            self._scale = 65536.0
+            self.step_calls = 0
+
+        def scale(self, loss):
+            return loss
+
+        def unscale_(self, opt):
+            pass
+
+        def get_scale(self):
+            return self._scale
+
+        def step(self, opt):
+            self.step_calls += 1
+
+        def update(self):
+            self._scale *= 0.5
+
+    prev_steps = scheduler.step_num
+    train_epoch(
+        model=model,
+        dataloader=[batch],
+        optimizer=optimizer,
+        scheduler=scheduler,
+        criterion=criterion,
+        device=torch.device("cpu"),
+        vocab_size=model.vocab_size,
+        scaler=DummyOverflowScaler(),
+        accum_steps=1,
+    )
+    assert scheduler.step_num == prev_steps
 
 
 def test_beam_size_one_matches_greedy_at_max_len_limit():
@@ -270,7 +341,7 @@ def test_beam_search_supports_ablation_beam_sizes(beam_size):
 
 
 def test_generate_translations_handles_empty_and_single_pass_iterable():
-    from src.train import generate_translations
+    from src.train_transformer import generate_translations
 
     class DummyTokenizer:
         def decode(self, ids):
@@ -380,6 +451,24 @@ def test_evaluate_model_does_not_overwrite_summary_without_flag(tmp_path):
     assert (results_dir / "summary.md").read_text(encoding="utf-8") == summary_sentinel
     assert (results_dir / "runs.csv").read_text(encoding="utf-8") == runs_sentinel
 
-    evaluate_main([*common_flags, "--update-summary"])
-    assert (results_dir / "summary.md").read_text(encoding="utf-8") != summary_sentinel
-    assert "transformer" in (results_dir / "runs.csv").read_text(encoding="utf-8")
+    # Tuân thủ write_once: chạy lại vào cùng results_dir phải bị chặn thay vì unlink ghi đè
+    with pytest.raises(FileExistsError):
+        evaluate_main(common_flags)
+
+    results_dir2 = tmp_path / "results_update"
+    results_dir2.mkdir()
+    (results_dir2 / "summary.md").write_text(summary_sentinel, encoding="utf-8")
+    (results_dir2 / "runs.csv").write_text(runs_sentinel, encoding="utf-8")
+    update_flags = [
+        "--checkpoint", str(ckpt_path),
+        "--config", str(cfg_path),
+        "--seed", "42",
+        "--data-dir", str(data),
+        "--results-dir", str(results_dir2),
+        "--device", "cpu",
+        "--no-amp",
+        "--update-summary",
+    ]
+    evaluate_main(update_flags)
+    assert (results_dir2 / "summary.md").read_text(encoding="utf-8") != summary_sentinel
+    assert "transformer" in (results_dir2 / "runs.csv").read_text(encoding="utf-8")

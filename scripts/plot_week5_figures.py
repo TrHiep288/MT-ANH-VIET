@@ -234,12 +234,16 @@ def plot_attention_sample(
     max_len: int = 150,
     hide_eos: bool = True,
     expected_translation: Optional[str] = None,
+    device: Optional[object] = None,
 ):
     if not checkpoint_path.exists():
         print("Bỏ qua attention heatmap vì thiếu checkpoint.")
         return
+    if not (data_dir / "bpe").exists():
+        print(f"Bỏ qua attention heatmap vì thiếu thư mục BPE: {data_dir / 'bpe'}")
+        return
 
-    device = torch.device("cpu")
+    resolved_device = torch.device(device) if device is not None else torch.device("cuda" if torch.cuda.is_available() else "cpu")
     tokenizer = SharedTokenizer(data_dir / "bpe")
     config = read_json(config_path)
 
@@ -253,9 +257,9 @@ def plot_attention_sample(
         dropout=config.get("dropout", 0.1),
         max_len=5000,
         share_embeddings=config.get("share_embeddings", True),
-    ).to(device)
+    ).to(resolved_device)
 
-    ckpt = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    ckpt = torch.load(checkpoint_path, map_location=resolved_device, weights_only=False)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
     ckpt_epoch = ckpt.get("epoch", "?")
@@ -263,8 +267,8 @@ def plot_attention_sample(
     if sample_en is None:
         sample_en = "I would like to talk to you about a very special group of animals ."
     src_ids = tokenizer.encode(sample_en)
-    src_tensor = torch.tensor([src_ids], dtype=torch.long, device=device)
-    src_mask = torch.zeros_like(src_tensor, dtype=torch.bool, device=device)
+    src_tensor = torch.tensor([src_ids], dtype=torch.long, device=resolved_device)
+    src_mask = torch.zeros_like(src_tensor, dtype=torch.bool, device=resolved_device)
 
     with torch.no_grad():
         generated_ids = model.generate_beam_search(
@@ -277,7 +281,7 @@ def plot_attention_sample(
         raw_out_ids = generated_ids[0].tolist()
         if EOS in raw_out_ids:
             raw_out_ids = raw_out_ids[: raw_out_ids.index(EOS) + 1]
-        clean_tensor = torch.tensor([raw_out_ids], dtype=torch.long, device=device)
+        clean_tensor = torch.tensor([raw_out_ids], dtype=torch.long, device=resolved_device)
 
         # Bước i nhận tgt_in[i] (bắt đầu từ <bos>) để dự đoán tgt_out[i] (kết thúc ở <eos>)
         tgt_in = clean_tensor[:, :-1] if clean_tensor.size(1) > 1 else clean_tensor
@@ -294,7 +298,7 @@ def plot_attention_sample(
     print(f"  EN: {sample_en}")
     print(f"  VI: {vi_text}")
 
-    attn_matrix = cross_attns[-1][0].mean(dim=0).numpy()
+    attn_matrix = cross_attns[-1][0].mean(dim=0).detach()
     src_labels = [tokenizer.tokens[i] for i in src_ids]
     tgt_labels = [tokenizer.tokens[i] for i in tgt_out[0].tolist()]
     if hide_eos:
@@ -449,6 +453,12 @@ def plot_beam_sweep(
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", type=Path, default=ROOT / "data", help="Thư mục dữ liệu (chứa bpe/ và processed/)")
+    parser.add_argument("--test-src", type=Path, default=None, help="Đường dẫn tùy chỉnh tới tệp nguồn test (mặc định <data-dir>/processed/test.en)")
+    parser.add_argument("--checkpoint", type=Path, default=ROOT / "checkpoints/transformer-42.pt", help="Đường dẫn checkpoint Transformer")
+    parser.add_argument("--config", type=Path, default=ROOT / "configs/transformer.json", help="Đường dẫn tệp cấu hình Transformer")
+    parser.add_argument("--beam-preds", type=Path, default=ROOT / "results/transformer-42-beam4.test.txt", help="Tệp dự đoán Beam4 để đối chiếu khi bật --verify-predictions")
+    parser.add_argument("--device", type=str, default=None, help="Thiết bị chạy suy luận vẽ heatmap (vd: cpu, cuda)")
     parser.add_argument("--verify-predictions", action="store_true", help="Kiểm tra khớp từng chữ với file dự đoán test đã chấm")
     parser.add_argument("--show-eos", action="store_true", help="Giữ token <eos> trên heatmap thay vì ẩn cho khớp Seq2seq")
     args = parser.parse_args(argv)
@@ -486,26 +496,35 @@ def main(argv=None):
 
     hide_eos = not args.show_eos
     plot_attention_sample(
-        ROOT / "checkpoints/transformer-42.pt",
-        ROOT / "configs/transformer.json",
-        ROOT / "data",
+        args.checkpoint,
+        args.config,
+        args.data_dir,
         ROOT / "reports/figures/attention_heatmap_sample.png",
         hide_eos=hide_eos,
+        device=args.device,
     )
-    test_en_lines = read_lines(ROOT / "data/processed/test.en")
-    beam_preds_path = ROOT / "results/transformer-42-beam4.test.txt"
+    test_en_path = args.test_src or (args.data_dir / "processed/test.en")
+    if not test_en_path.is_file():
+        print(f"-> Bỏ qua attention heatmap các câu test vì không tìm thấy tệp nguồn: {test_en_path}")
+        return
+    test_en_lines = read_lines(test_en_path)
+    beam_preds_path = args.beam_preds
     beam_preds = read_lines(beam_preds_path) if args.verify_predictions and beam_preds_path.is_file() else None
     for line_no in (571, 141, 319):
-        expected = beam_preds[line_no - 1] if beam_preds is not None else None
+        if line_no > len(test_en_lines):
+            print(f"-> Bỏ qua Câu Test #{line_no}: tệp nguồn chỉ có {len(test_en_lines)} dòng.")
+            continue
+        expected = beam_preds[line_no - 1] if beam_preds is not None and line_no <= len(beam_preds) else None
         plot_attention_sample(
-            ROOT / "checkpoints/transformer-42.pt",
-            ROOT / "configs/transformer.json",
-            ROOT / "data",
+            args.checkpoint,
+            args.config,
+            args.data_dir,
             ROOT / f"reports/figures/transformer_attention_{line_no:04d}.png",
             sample_en=test_en_lines[line_no - 1],
             title_suffix=f" - Câu Test #{line_no}",
             hide_eos=hide_eos,
             expected_translation=expected,
+            device=args.device,
         )
 
 
