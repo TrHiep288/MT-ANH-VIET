@@ -1,6 +1,52 @@
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Virtual environment
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Dataset
 data/
+
+# Model checkpoints
 checkpoints/
 *.pt
+*.pth
+*.ckpt
+*.safetensors
+
+# Training logs
+logs/
 wandb/
-.venv/
-__pycache__/
+runs/
+*.log
+
+# Experiment results
+results/runs/
+results/selections/
+results/tensorboard/
+
+# IDE
+.vscode/
+.idea/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.zip
+
+# Repomix
+repomix*
+.pytest_tmp/

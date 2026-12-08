@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "selected_on": "dev",
+  "criterion": "maximum corpus BLEU; first input wins ties",
+  "model": "seq2seq",
+  "seed": 42,
+  "checkpoint_sha256": "c29ea0d61fc9b8683bf19e785fffa5e47d5c3ed75e44f8a4e8cf87a86269166d",
+  "config_sha256": "da0347ffa806519015d50e1aeb18383dc3ca837f4bcf3767fcc6d1514d40356a",
+  "decoding": "greedy",
+  "data_manifest_sha256": "d85170344cbfe46a4e9f460a799b227665b4a90d21fdb8cb33148754c10eb6cf",
+  "tokenizer_metadata_sha256": "c29eb2a7494e365019dbcaf46fcc846948fadbcca519ad963605191d97dd62e3",
+  "dev_bleu": 19.361202124145557,
+  "created_utc": "2026-12-07T08:34:44.975332+00:00",
+  "selected_dev_result": "greedy.dev.score.json",
+  "selected_dev_result_sha256": "5a1aa806f623f94730b42d321bfbf144b48065e2124fab129fc61c78501ed45f",
+  "candidate_results": [
+    {
+      "file": "greedy.dev.score.json",
+      "sha256": "5a1aa806f623f94730b42d321bfbf144b48065e2124fab129fc61c78501ed45f",
+      "dev_bleu": 19.361202124145557
+    }
+  ]
+}
