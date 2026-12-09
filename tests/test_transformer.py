@@ -391,6 +391,40 @@ def test_evaluate_model_resolve_settings_and_train_seconds(tmp_path):
     assert _resolve_train_seconds({}, tmp_path, "transformer-999", 999) is None
 
 
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [({"nhead": 4}, "nhead"), ({"warmup_steps": 1}, "warmup_steps")],
+)
+def test_transformer_evaluation_rejects_mismatched_checkpoint_before_loading_data(tmp_path, overrides, message):
+    from scripts.evaluate_model import main
+    from src.data import write_json
+
+    training_config = {"nhead": 2, "warmup_steps": 4000, "decoding": "greedy"}
+    checkpoint = tmp_path / "transformer-42.pt"
+    torch.save({"config": training_config, "model_state_dict": {}}, checkpoint)
+    config = tmp_path / "eval.json"
+    write_json(config, {**training_config, **overrides})
+    output_dir = tmp_path / "results"
+
+    with pytest.raises(ValueError, match=message):
+        main([
+            "--checkpoint", str(checkpoint),
+            "--config", str(config),
+            "--device", "cpu",
+            "--data-dir", str(tmp_path / "missing-data"),
+            "--results-dir", str(output_dir),
+        ])
+    assert not output_dir.exists()
+
+
+def test_transformer_checkpoint_allows_decoding_overrides():
+    from scripts.evaluate_model import _validate_checkpoint_config
+
+    training_config = {"nhead": 2, "decoding": "greedy", "max_len": 128}
+    evaluation_config = {**training_config, "decoding": "beam4", "beam_size": 4, "max_len": 150}
+    _validate_checkpoint_config(evaluation_config, {"config": training_config})
+
+
 def test_evaluate_model_does_not_overwrite_summary_without_flag(tmp_path):
     from scripts.evaluate_model import main as evaluate_main, parse_args
     from src.data import clean_splits, sha256, write_json, write_lines

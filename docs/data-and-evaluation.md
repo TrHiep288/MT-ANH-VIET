@@ -141,8 +141,8 @@ python -m src.evaluate score --split test --model seq2seq --seed 42 --checkpoint
 ```
 
 Đổi `seq2seq` thành `transformer` và dùng checkpoint/config/predictions tương ứng
-cho Hiệp. Khi thử nhiều checkpoint/cấu hình trên dev, truyền **toàn bộ** file dev
-cùng model và seed vào `--dev-results`; freeze chọn BLEU lớn nhất, hòa chọn file
+cho Hiệp. Khi mục tiêu là chọn checkpoint hoặc cấu hình có BLEU dev cao nhất,
+truyền **toàn bộ** file dev cùng model và seed vào `--dev-results`. Freeze chọn BLEU lớn nhất, hòa chọn file
 đầu tiên. Dùng file kết quả mới cho từng epoch/trial. Early stopping (patience 4)
 và tối đa 30 epoch do vòng train của từng thành viên thực hiện, không do scorer.
 
@@ -167,8 +167,10 @@ Beam4 là mở rộng suy luận, dùng checkpoint đã train và không cần t
 Seq2seq hỗ trợ `beam_size=4`, GNMT `alpha=0.6`, `max_new_tokens=149`; giới hạn
 149 đếm token được sinh, không tính BOS. Cấu hình nằm riêng trong
 `configs/seq2seq_beam4.json`; giữ nguyên cấu hình Greedy của checkpoint.
-Chọn cấu hình trên dev, ghi đầy đủ giới hạn/penalty vào config, freeze với
-`--decoding beam4`, rồi báo BLEU riêng khỏi Greedy.
+Bảng test cố định Beam4 cho cả Seq2seq và Transformer để so sánh ở cùng
+`k=4` và `α=0,6`. Beam6 có dev BLEU cao nhất cho Seq2seq (21,07) và chỉ được
+chấm trên dev. Ví dụ sau khóa cấu hình Beam4 đã chấm trên dev và ghi BLEU
+Beam4 và Greedy thành hai kết quả riêng.
 
 ```powershell
 python scripts/predict_seq2seq.py --checkpoint runs/seq2seq_b16_seed42/best.pt --split dev --output runs/seq2seq_b16_seed42/dev_beam4_predictions.txt --decoding beam4 --beam-size 4 --alpha 0.6 --max-new-tokens 149

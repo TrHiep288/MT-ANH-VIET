@@ -34,6 +34,8 @@ Toàn bộ bảng đối chiếu chính thống nhất sử dụng **Seed 42**, 
 - **Seq2seq:** Greedy `19,36` → Beam2 `20,47` → Beam4 `20,92` → Beam6 `21,07`.
 - **Transformer:** Greedy `24,41` → Beam2 `25,03` → Beam4 **`25,41`** → Beam6 `25,24`.
 
+Bảng test dùng Beam4 cố định cho cả hai mô hình để đối chiếu ở cùng `k=4` và `α=0,6`. Trên dev, Beam6 cao nhất với Seq2seq (21,07), còn Beam4 cao nhất với Transformer (25,41) trong các cấu hình đã thử. Beam6 của Seq2seq chỉ được chấm trên dev.
+
 *(BLEU là corpus SacreBLEU `tokenize=13a`, phân biệt hoa/thường. Phần cứng huấn luyện: Seq2seq train trên Tesla T4 (`20.095s`, epoch 14); Transformer train trên RTX 4050 Laptop 6GB (`12.712s`, epoch 12) trước khi đưa cả hai checkpoint về cùng Tesla T4 để chấm điểm & đo tốc độ suy luận công bằng.)*
 
 ## 4. Đối chiếu thiết lập thực tế giữa 2 nhánh mô hình (Tài liệu thống nhất vấn đáp)
@@ -65,22 +67,40 @@ Toàn bộ bảng đối chiếu chính thống nhất sử dụng **Seed 42**, 
 - `checkpoints/transformer_h2-42.pt`, `checkpoints/transformer_no_warmup-42.pt` (~`122,3 MB`/tệp — dùng nếu cần chạy lại ablation).
 - `runs/seq2seq_b16_seed42/best.pt` (~`41,2 MB` — checkpoint Seq2seq Seed 42 cho đánh giá & Web Demo).
 
-## 6. Lệnh tái lập và kiểm chứng nhanh (Seed 42)
+## Tái lập ablation Transformer (Seed 42)
+
+Chuẩn bị IWSLT’15 và Shared BPE theo [README](../README.md#cài-đặt--chuẩn-bị-dữ-liệu). Đặt hai checkpoint ablation theo đường dẫn ở mục 5.2 rồi chạy hai lệnh sau từ gốc repo trên GPU. Mỗi lệnh chạy Greedy FP32 với batch 32, khởi động CUDA trước khi đo giờ và chấm theo thứ tự dev → freeze → test. Để chạy lại, chọn một thư mục kết quả mới vì các bản ghi chấm điểm chỉ được tạo một lần.
+
+Script kiểm tra cấu hình kiến trúc và `warmup_steps` trong checkpoint trước khi nạp dữ liệu. Dùng đúng cặp checkpoint và config bên dưới. Checkpoint cần có trường `config` ghi lại cấu hình huấn luyện.
 
 ```bash
-# 1. Huấn luyện Transformer chuẩn & 2 cấu hình Ablation (Seed 42)
-python src/train_transformer.py --seed 42 --epochs 12
-python src/train_transformer.py --config configs/transformer_h2.json --seed 42 --epochs 12
-python src/train_transformer.py --config configs/transformer_no_warmup.json --seed 42 --epochs 10
+python scripts/evaluate_model.py --config configs/transformer_h2.json --checkpoint checkpoints/transformer_h2-42.pt --seed 42 --device cuda --batch-size 32 --no-amp --results-dir runs/ablation_eval
+python scripts/evaluate_model.py --config configs/transformer_no_warmup.json --checkpoint checkpoints/transformer_no_warmup-42.pt --seed 42 --device cuda --batch-size 32 --no-amp --results-dir runs/ablation_eval
+```
 
-# 2. Chạy lại toàn bộ bảng đối chiếu công bằng & sweep k ∈ {2, 4, 6} trên cùng GPU
+Đối chiếu hai tệp `*.test.json` trong `runs/ablation_eval/runs/` với [điểm đã lưu](../reports/transformer_seed42/scores/). Số liệu tham chiếu trên Tesla T4 là **26,98 BLEU** cho `h=2` và **1,95 BLEU** cho `warmup_steps=1`.
+
+Nếu cần tự tạo checkpoint, các lệnh sau dùng ngân sách epoch của bảng hiện có. Checkpoint mới và log nằm trong `runs/ablation_train/`. Khi chấm, truyền đường dẫn mới qua `--checkpoint` và chọn thư mục kết quả mới.
+
+```bash
+python src/train_transformer.py --config configs/transformer_h2.json --seed 42 --epochs 12 --device cuda --checkpoint-dir runs/ablation_train/checkpoints --results-dir runs/ablation_train/results
+python src/train_transformer.py --config configs/transformer_no_warmup.json --seed 42 --epochs 10 --device cuda --checkpoint-dir runs/ablation_train/checkpoints --results-dir runs/ablation_train/results
+```
+
+Checkpoint chuẩn và `h=2` trong bảng lưu ở epoch 12, còn `warmup_steps=1` lưu ở epoch 10. Để đo riêng ảnh hưởng của warm-up trong một lần chạy mới, dùng cùng ngân sách huấn luyện, phần cứng và quy tắc chọn checkpoint theo dev cho cả cấu hình chuẩn và biến thể.
+
+## Chạy lại bảng đối chiếu, biểu đồ và demo (Seed 42)
+
+Chuẩn bị hai checkpoint chính và hai checkpoint ablation để chạy lại bảng đầy đủ. Nếu tự huấn luyện ablation vào thư mục riêng, truyền đường dẫn bằng `--transformer-h2-checkpoint` và `--transformer-no-warmup-checkpoint`. Lệnh đánh giá toàn bộ sẽ tạo lại kết quả và biểu đồ trong `results/` và `reports/`.
+
+```bash
 python scripts/run_stage3_eval.py --device cuda --batch-size 32
 
-# 3. Phân tích lỗi & tái tạo toàn bộ biểu đồ
+# Tái tạo biểu đồ từ các kết quả đã lưu
 python scripts/error_analysis.py
 python scripts/plot_week4_figures.py
 python scripts/plot_week5_figures.py --verify-predictions
 
-# 4. Chạy demo web hợp nhất Seed 42 (yêu cầu đã đặt best.pt và transformer-42.pt)
+# Chạy demo web với hai checkpoint chính
 python demo/app.py
 ```

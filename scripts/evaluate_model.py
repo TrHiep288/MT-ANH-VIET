@@ -21,6 +21,32 @@ from src.train_transformer import generate_translations
 from scripts.summarize_results import summarize
 
 FIXED_BEAMS = {"beam2": 2, "beam4": 4, "beam6": 6}
+ARCHITECTURE_DEFAULTS = {
+    "d_model": 256,
+    "nhead": 4,
+    "num_encoder_layers": 3,
+    "num_decoder_layers": 3,
+    "dim_feedforward": 1024,
+    "dropout": 0.1,
+    "share_embeddings": True,
+}
+
+
+def _validate_checkpoint_config(config: dict, checkpoint: dict) -> None:
+    """Đối chiếu kiến trúc và warm-up; cấu hình giải mã có thể thay đổi."""
+    checkpoint_config = checkpoint.get("config")
+    if not isinstance(checkpoint_config, dict) or not checkpoint_config:
+        raise ValueError("Checkpoint thiếu cấu hình huấn luyện để đối chiếu với --config.")
+
+    defaults = {"model": "transformer", **ARCHITECTURE_DEFAULTS, "warmup_steps": 4000}
+    differences = []
+    for key, default in defaults.items():
+        configured = config.get(key, default)
+        trained = checkpoint_config.get(key, default)
+        if configured != trained:
+            differences.append(f"{key} (--config={configured!r}, checkpoint={trained!r})")
+    if differences:
+        raise ValueError("Cấu hình không khớp checkpoint Transformer: " + ", ".join(differences))
 
 
 def _resolve_decoding_settings(args, config: dict) -> tuple[str, int, float]:
@@ -84,10 +110,16 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
+    config = read_json(args.config)
+    if not isinstance(config, dict):
+        raise ValueError("--config phải chứa một đối tượng JSON.")
+    checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
+    if not isinstance(checkpoint, dict) or not isinstance(checkpoint.get("model_state_dict"), dict):
+        raise ValueError("Checkpoint Transformer phải chứa model_state_dict hợp lệ.")
+    _validate_checkpoint_config(config, checkpoint)
 
     device = torch.device(args.device)
     device_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
-    config = read_json(args.config)
     decoding, beam_size, alpha = _resolve_decoding_settings(args, config)
     amp_enabled = (not args.no_amp) and device.type == "cuda"
 
@@ -106,18 +138,18 @@ def main(argv=None):
     # Nạp mô hình
     model = Transformer(
         vocab_size=vocab_size,
-        d_model=config.get("d_model", 256),
-        nhead=config.get("nhead", 4),
-        num_encoder_layers=config.get("num_encoder_layers", 3),
-        num_decoder_layers=config.get("num_decoder_layers", 3),
-        d_ff=config.get("dim_feedforward", 1024),
-        dropout=config.get("dropout", 0.1),
+        d_model=config.get("d_model", ARCHITECTURE_DEFAULTS["d_model"]),
+        nhead=config.get("nhead", ARCHITECTURE_DEFAULTS["nhead"]),
+        num_encoder_layers=config.get("num_encoder_layers", ARCHITECTURE_DEFAULTS["num_encoder_layers"]),
+        num_decoder_layers=config.get("num_decoder_layers", ARCHITECTURE_DEFAULTS["num_decoder_layers"]),
+        d_ff=config.get("dim_feedforward", ARCHITECTURE_DEFAULTS["dim_feedforward"]),
+        dropout=config.get("dropout", ARCHITECTURE_DEFAULTS["dropout"]),
         max_len=5000,
-        share_embeddings=config.get("share_embeddings", True),
-    ).to(device)
+        share_embeddings=config.get("share_embeddings", ARCHITECTURE_DEFAULTS["share_embeddings"]),
+    )
 
-    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=True)
     model.load_state_dict(checkpoint["model_state_dict"])
+    model.to(device)
     model.eval()
     total_params = model.count_parameters()
 

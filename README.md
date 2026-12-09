@@ -55,13 +55,13 @@ python src/train_transformer.py --seed 42 --epochs 12
 python scripts/evaluate_model.py --checkpoint checkpoints/transformer-42.pt --config configs/transformer_beam4.json --seed 42 --batch-size 32 --no-amp
 ```
 
-Hoặc chạy lại toàn bộ bảng đối chiếu & sweep `k ∈ {2, 4, 6}` cho cả hai mô hình trên cùng GPU với một lệnh:
+Để chạy lại toàn bộ bảng đối chiếu, beam sweep trên dev và hai ablation trên cùng GPU, chuẩn bị [đủ 4 checkpoint](#bàn-giao-dữ-liệu--checkpoint-seed-42) rồi chạy:
 
 ```bash
 python scripts/run_stage3_eval.py --device cuda --batch-size 32
 ```
 
-Chi tiết các cấu hình ablation Transformer (`h=2`, bỏ warm-up) xem tại [docs/transformer-handover.md](docs/transformer-handover.md).
+Để chấm riêng hai ablation Transformer hoặc tạo lại checkpoint, xem [lệnh tái lập ablation](docs/transformer-handover.md#tái-lập-ablation-transformer-seed-42).
 
 ### 3. Theo dõi TensorBoard & Quy ước đánh giá
 ```bash
@@ -85,6 +85,8 @@ tensorboard --logdir results/tensorboard
 *Ablation Beam Size (`k ∈ {2, 4, 6}` trên tập `dev`, so với mốc `Greedy`):*
 - **Seq2seq:** Greedy `19,36` → Beam2 `20,47` → Beam4 `20,92` → Beam6 `21,07`.
 - **Transformer:** Greedy `24,41` → Beam2 `25,03` → Beam4 **`25,41`** → Beam6 `25,24`.
+
+Bảng test dùng Beam4 cố định cho cả hai mô hình để đối chiếu ở cùng `k=4` và `α=0,6`. Trên dev, Beam6 cho BLEU cao nhất với Seq2seq (21,07), còn Beam4 cho BLEU cao nhất với Transformer (25,41) trong các cấu hình đã thử. Beam6 của Seq2seq chỉ được chấm trên dev.
 
 *Ghi chú phạm vi & thiết lập:*
 - Toàn bộ bảng kết quả Seed 42 ở trên đều đã đánh giá đồng nhất trên **cùng GPU `Tesla T4`, `batch_size=32`, `FP32`, bật CUDA warm-up**.
@@ -113,10 +115,13 @@ python scripts/plot_week5_figures.py --verify-predictions
 `data/`, `runs/`, `checkpoints/`, và các tệp `.pt` không đưa trực tiếp vào kho Git theo quy định kích thước tệp. Để chạy Web Demo và tái lập đánh giá Seed 42 sau khi `git clone`:
 
 1. Chuẩn bị dữ liệu và BPE: chạy 3 lệnh `download_data.py` → `prepare_data.py` → `train_bpe.py` ở mục cài đặt phía trên.
-2. Tải **2 tệp checkpoint Seed 42** từ liên kết ngoài (Google Drive / GitHub Release) và đặt đúng vào hai đường dẫn sau:
+2. Tải checkpoint Seed 42 từ [thư mục Google Drive](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9?usp=drive_link) và đặt theo các đường dẫn dưới đây. Demo và bảng đối chiếu hai mô hình dùng hai tệp đầu. Bảng đầy đủ gồm cả hai ablation cần thêm hai tệp cuối.
    - `runs/seq2seq_b16_seed42/best.pt` — Seq2seq BiLSTM + Bahdanau (`41,2 MB`, epoch 14)
    - `checkpoints/transformer-42.pt` — Transformer thu gọn (`122,3 MB`, epoch 12)
-   - **Link tải checkpoint ngoài (Google Drive):** [Thư mục Checkpoint Seed 42](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9?usp=drive_link) *(tải 2 thư mục `checkpoints/` và `runs/` trong link đặt thẳng vào thư mục gốc dự án)*
+   - `checkpoints/transformer_h2-42.pt` — ablation `h=2`.
+   - `checkpoints/transformer_no_warmup-42.pt` — ablation `warmup_steps=1`.
+
+   Nếu thiếu checkpoint ablation, dùng [lệnh huấn luyện lại](docs/transformer-handover.md#tái-lập-ablation-transformer-seed-42).
 3. Chạy kiểm tra và khởi động giao diện demo:
 
 ```bash
@@ -134,4 +139,4 @@ Các bản ghi đánh giá và predictions nhẹ trong `reports/seq2seq_b16_seed
 - `docs/`: tài liệu bàn giao kỹ thuật (`data-and-evaluation.md`, `transformer-handover.md`).
 - `reports/`: thống kê dữ liệu/BPE, bản ghi khóa test Seed 42 (`seq2seq_b16_seed42/`, `transformer_seed42/`), phân tích lỗi và biểu đồ.
 - `results/`: bảng tổng hợp (`summary.md`, `runs.csv`), các tệp dự đoán Seed 42 và log TensorBoard.
-- `tests/`: kiểm thử đơn vị bằng fixture nhỏ (`135` test cases; CI chạy CPU không cần tải corpus).
+- `tests/`: kiểm thử bằng fixture nhỏ. CI chạy trên CPU và dùng dữ liệu mẫu.
