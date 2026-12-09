@@ -238,8 +238,10 @@ def test_warmup_scheduler_peaks_at_warmup_steps():
     assert scheduler.rate(400) == pytest.approx(5e-4 * 0.5, rel=1e-9)  # suy giảm 1/sqrt(step)
 
     rate = scheduler.step()
-    assert optimizer.param_groups[0]["lr"] == pytest.approx(rate)
     assert scheduler.step_num == 1
+    assert rate == pytest.approx(scheduler.rate(2), rel=1e-9)
+    assert optimizer.param_groups[0]["lr"] == pytest.approx(scheduler.rate(2), rel=1e-9)
+    assert optimizer.param_groups[0]["lr"] > scheduler.rate(1)
 
 
 def test_train_epoch_flushes_max_steps_and_skips_lr_on_amp_overflow():

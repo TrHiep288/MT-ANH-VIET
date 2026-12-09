@@ -268,18 +268,24 @@ def run_transformer_eval(
     checkpoint: Path,
     results_dir: Path,
     reports_dir: Path,
+    work_dir: Path,
     batch_size: int,
     device: str,
     seed: int,
 ) -> None:
-    """Chạy evaluate_model.py (--no-amp FP32, warm-up) và đồng bộ JSON sang reports/."""
+    """Chạy evaluate_model.py (--no-amp FP32, warm-up) trong staging sạch rồi đồng bộ sang results/ và reports/."""
+    stage_dir = work_dir / f"transformer_{spec.name}"
+    if stage_dir.exists():
+        shutil.rmtree(stage_dir)
+    stage_dir.mkdir(parents=True, exist_ok=True)
+
     cmd = [
         python_exe, str(ROOT / "scripts/evaluate_model.py"),
         "--checkpoint", str(checkpoint),
         "--config", str(ROOT / spec.config_rel),
         "--seed", str(seed),
         "--data-dir", str(data_dir),
-        "--results-dir", str(results_dir),
+        "--results-dir", str(stage_dir),
         "--decoding", spec.decoding,
         "--batch-size", str(batch_size),
         "--device", device,
@@ -289,19 +295,30 @@ def run_transformer_eval(
         cmd.append("--dev-only")
     _run_cmd(cmd)
 
+    results_dir.mkdir(parents=True, exist_ok=True)
     scores_out = reports_dir / "scores"
     selections_out = reports_dir / "selections"
     scores_out.mkdir(parents=True, exist_ok=True)
     selections_out.mkdir(parents=True, exist_ok=True)
 
-    stem = checkpoint.stem if str(seed) in checkpoint.stem else f"transformer-{seed}"
+    seed_str = str(seed)
+    stem = (
+        checkpoint.stem
+        if checkpoint.stem == seed_str or checkpoint.stem.endswith((f"-{seed_str}", f"_{seed_str}"))
+        else f"transformer-{seed_str}"
+    )
     suffix = f"-{spec.decoding}" if spec.decoding != "greedy" else ""
-    dev_json = results_dir / "runs" / f"{stem}{suffix}.dev.json"
+
+    dev_hyp = stage_dir / f"{stem}{suffix}.dev.txt"
+    shutil.copy2(dev_hyp, results_dir / dev_hyp.name)
+    dev_json = stage_dir / "runs" / f"{stem}{suffix}.dev.json"
     shutil.copy2(dev_json, scores_out / dev_json.name)
 
     if not spec.dev_only:
-        test_json = results_dir / "runs" / f"{stem}{suffix}.test.json"
-        sel_json = results_dir / "selections" / f"{stem}{suffix}.json"
+        test_hyp = stage_dir / f"{stem}{suffix}.test.txt"
+        shutil.copy2(test_hyp, results_dir / test_hyp.name)
+        test_json = stage_dir / "runs" / f"{stem}{suffix}.test.json"
+        sel_json = stage_dir / "selections" / f"{stem}{suffix}.json"
         shutil.copy2(test_json, scores_out / test_json.name)
         shutil.copy2(sel_json, selections_out / sel_json.name)
 
@@ -381,6 +398,7 @@ def run_stage3(args) -> None:
             checkpoint=ckpt_path,
             results_dir=results_dir,
             reports_dir=tr_reports,
+            work_dir=args.work_dir,
             batch_size=args.batch_size,
             device=device,
             seed=args.seed,

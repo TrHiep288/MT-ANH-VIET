@@ -63,7 +63,8 @@ class WarmupLRScheduler:
 
     def step(self):
         self.step_num += 1
-        rate = self.rate()
+        # Cập nhật LR cho bước kế tiếp (step_num + 1), tránh dùng lặp rate(1) ở bước 2
+        rate = self.rate(self.step_num + 1)
         for p in self.optimizer.param_groups:
             p["lr"] = rate
         return rate
@@ -424,7 +425,7 @@ def main():
 
     start_epoch = 1
     if args.resume and best_checkpoint_path.exists():
-        ckpt = torch.load(best_checkpoint_path, map_location=device)
+        ckpt = torch.load(best_checkpoint_path, map_location=device, weights_only=True)
         model.load_state_dict(ckpt["model_state_dict"])
         if "optimizer_state_dict" in ckpt:
             try:
@@ -447,7 +448,7 @@ def main():
         best_epoch = ckpt.get("epoch", 0)
         total_train_seconds = ckpt.get("total_train_seconds", 0.0)
         scheduler.step_num = ckpt.get("scheduler_step_num", (best_epoch * len(train_loader)) // accum_steps)
-        resumed_lr = scheduler.rate()
+        resumed_lr = scheduler.rate(scheduler.step_num + 1)
         for p in optimizer.param_groups:
             p["lr"] = resumed_lr
         saved_history = ckpt.get("history")
@@ -576,7 +577,7 @@ def main():
     print(f"Lịch sử huấn luyện đã lưu tại: {latest_history_path} (và {run_history_path})", flush=True)
 
     # Load best checkpoint for final dev evaluation only (không tự chấm tập test trong lúc train)
-    checkpoint = torch.load(best_checkpoint_path, map_location=device)
+    checkpoint = torch.load(best_checkpoint_path, map_location=device, weights_only=True)
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
 
@@ -587,35 +588,9 @@ def main():
     )
     write_lines(dev_hyp_path, dev_hyps)
     dev_speed = len(dev_hyps) / dev_decode_seconds if dev_decode_seconds > 0 else 0.0
+    final_dev_bleu = bleu_scorer.corpus_score(dev_hyps, [dev_references]).score
     print(f"Dev: {len(dev_hyps)} câu sinh trong {dev_decode_seconds:.2f}s ({dev_speed:.1f} câu/giây)")
-
-    # Ghi nhận kết quả DEV theo cơ chế write_once của src.evaluate (không unlink ghi đè)
-    print("\n--- Chấm điểm DEV theo quy trình src.evaluate ---")
-    from src.evaluate import score
-
-    runs_dir = args.results_dir / "runs"
-    runs_dir.mkdir(parents=True, exist_ok=True)
-    dev_run_output = runs_dir / f"{exp_prefix}-{seed}{suffix}.dev.json"
-
-    score_dev_args = argparse.Namespace(
-        split="dev",
-        model="transformer",
-        seed=seed,
-        checkpoint=best_checkpoint_path,
-        config=args.config,
-        decoding=decoding_strategy,
-        hyp=dev_hyp_path,
-        hyp_format="text",
-        output=dev_run_output,
-        data_dir=args.data_dir,
-        selection=None,
-        train_seconds=total_train_seconds,
-        decode_seconds=dev_decode_seconds,
-        parameters=total_params,
-        device=device_name,
-    )
-    dev_eval_result = score(score_dev_args)
-    print(f"[DEV SCORE] SacreBLEU: {dev_eval_result['bleu']:.2f} | Chi tiết: {dev_run_output}")
+    print(f"[DEV SCORE] SacreBLEU: {final_dev_bleu:.2f} | Bản dịch: {dev_hyp_path}")
     print(f"Thời gian huấn luyện thuần: {total_train_seconds:.1f}s")
     print(
         f"Để khóa selection và chấm tập TEST chính thức, chạy: "
