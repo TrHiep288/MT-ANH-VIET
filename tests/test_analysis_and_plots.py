@@ -245,6 +245,41 @@ def test_run_stage3_preflight_and_bundle_helpers(tmp_path):
             assert not any(name.endswith(".pt") for name in names)
 
 
+def test_stage3_transformer_uses_distinct_staging_dirs(tmp_path, monkeypatch):
+    from scripts import run_stage3_eval as stage3
+
+    commands = []
+    monkeypatch.setattr(stage3, "_run_cmd", commands.append)
+    monkeypatch.setattr(stage3.shutil, "copy2", lambda source, target: None)
+
+    work_dir = tmp_path / "work"
+    for spec in stage3.TRANSFORMER_SPECS:
+        stage3.run_transformer_eval(
+            spec,
+            python_exe=sys.executable,
+            data_dir=tmp_path / "data",
+            checkpoint=tmp_path / f"{spec.run_stem}-42.pt",
+            results_dir=tmp_path / "results",
+            reports_dir=tmp_path / "reports",
+            work_dir=work_dir,
+            batch_size=32,
+            device="cpu",
+            seed=42,
+        )
+
+    staging_paths = [Path(cmd[cmd.index("--results-dir") + 1]) for cmd in commands]
+    assert len(staging_paths) == len(set(staging_paths)) == len(stage3.TRANSFORMER_SPECS)
+    assert {path.name for path in staging_paths} == {
+        "transformer_greedy",
+        "transformer_beam4",
+        "transformer_beam2",
+        "transformer_beam6",
+        "transformer_h2_greedy",
+        "transformer_no_warmup_greedy",
+    }
+    assert all(path.is_dir() and path.parent == work_dir for path in staging_paths)
+
+
 def test_plot_attention_sample_handles_missing_data_gracefully(tmp_path):
     pytest.importorskip("matplotlib")
     from scripts.plot_week5_figures import plot_attention_sample

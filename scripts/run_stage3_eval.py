@@ -274,7 +274,7 @@ def run_transformer_eval(
     seed: int,
 ) -> None:
     """Chạy evaluate_model.py (--no-amp FP32, warm-up) trong staging sạch rồi đồng bộ sang results/ và reports/."""
-    stage_dir = work_dir / f"transformer_{spec.name}"
+    stage_dir = work_dir / f"{spec.run_stem}_{spec.decoding}"
     if stage_dir.exists():
         shutil.rmtree(stage_dir)
     stage_dir.mkdir(parents=True, exist_ok=True)
