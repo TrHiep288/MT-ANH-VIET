@@ -9,15 +9,15 @@
   "decoding": "greedy",
   "data_manifest_sha256": "d85170344cbfe46a4e9f460a799b227665b4a90d21fdb8cb33148754c10eb6cf",
   "tokenizer_metadata_sha256": "c29eb2a7494e365019dbcaf46fcc846948fadbcca519ad963605191d97dd62e3",
-  "dev_bleu": 19.361202124145557,
-  "created_utc": "2026-12-07T08:34:44.975332+00:00",
+  "dev_bleu": 19.357953793984965,
+  "created_utc": "2026-12-10T06:27:57.641559+00:00",
   "selected_dev_result": "greedy.dev.score.json",
-  "selected_dev_result_sha256": "5a1aa806f623f94730b42d321bfbf144b48065e2124fab129fc61c78501ed45f",
+  "selected_dev_result_sha256": "61aebeff5c64feba6ea4fcb0747c2115447250836606c2f3e1ffe5bac08709c7",
   "candidate_results": [
     {
       "file": "greedy.dev.score.json",
-      "sha256": "5a1aa806f623f94730b42d321bfbf144b48065e2124fab129fc61c78501ed45f",
-      "dev_bleu": 19.361202124145557
+      "sha256": "61aebeff5c64feba6ea4fcb0747c2115447250836606c2f3e1ffe5bac08709c7",
+      "dev_bleu": 19.357953793984965
     }
   ]
 }

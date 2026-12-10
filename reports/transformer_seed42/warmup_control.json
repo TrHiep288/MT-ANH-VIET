@@ -1,0 +1,37 @@
+{
+  "revision": "a96ccb413e2aca734581b3e917f37f823a86d84b",
+  "device": "NVIDIA GeForce RTX 4050 Laptop GPU",
+  "torch": "2.15.0+cu132",
+  "cuda": "13.2",
+  "data_manifest_sha256": "d85170344cbfe46a4e9f460a799b227665b4a90d21fdb8cb33148754c10eb6cf",
+  "tokenizer_metadata_sha256": "c29eb2a7494e365019dbcaf46fcc846948fadbcca519ad963605191d97dd62e3",
+  "seed": 42,
+  "epochs_per_run": 12,
+  "checkpoint_selection": "Highest greedy dev BLEU; earliest epoch wins ties",
+  "final_evaluation": "Greedy, FP32, CUDA, batch size 32",
+  "warmup_steps": {
+    "warmup4000": 4000,
+    "warmup1": 1
+  },
+  "runs": [
+    {
+      "warmup_steps": 4000,
+      "epoch": 12,
+      "dev_bleu": 24.304222430547725,
+      "test_bleu": 27.071355533636954,
+      "train_seconds_total": 2527.807,
+      "checkpoint": "warmup4000-42.pt",
+      "checkpoint_sha256": "694585048f21b966307bb5a14801df9b1f60b31dd622db87ec960208980363af"
+    },
+    {
+      "warmup_steps": 1,
+      "epoch": 12,
+      "dev_bleu": 1.8011642496073157,
+      "test_bleu": 2.1313515162558265,
+      "train_seconds_total": 2333.5280000000002,
+      "checkpoint": "warmup1-42.pt",
+      "checkpoint_sha256": "93f84b1a68d7ea2318796e18f3c3e83abfdc405dd6e0f76b24bdc775b5d1fa7a"
+    }
+  ],
+  "test_bleu_delta_4000_minus_1": 24.940004017381128
+}

@@ -78,6 +78,7 @@ SEQ2SEQ_SPECS = (
         decoding="beam2",
         dev_only=True,
         dev_report_name="dev_beam2_score.json",
+        dev_hyp_report_name="dev_beam2_predictions.txt",
     ),
     Seq2SeqSpec(
         name="beam6",
@@ -85,6 +86,7 @@ SEQ2SEQ_SPECS = (
         decoding="beam6",
         dev_only=True,
         dev_report_name="dev_beam6_score.json",
+        dev_hyp_report_name="dev_beam6_predictions.txt",
     ),
 )
 
@@ -308,19 +310,20 @@ def run_transformer_eval(
         else f"transformer-{seed_str}"
     )
     suffix = f"-{spec.decoding}" if spec.decoding != "greedy" else ""
+    output_stem = f"{spec.run_stem}-{seed}{suffix}"
 
     dev_hyp = stage_dir / f"{stem}{suffix}.dev.txt"
-    shutil.copy2(dev_hyp, results_dir / dev_hyp.name)
+    shutil.copy2(dev_hyp, results_dir / f"{output_stem}.dev.txt")
     dev_json = stage_dir / "runs" / f"{stem}{suffix}.dev.json"
-    shutil.copy2(dev_json, scores_out / dev_json.name)
+    shutil.copy2(dev_json, scores_out / f"{output_stem}.dev.json")
 
     if not spec.dev_only:
         test_hyp = stage_dir / f"{stem}{suffix}.test.txt"
-        shutil.copy2(test_hyp, results_dir / test_hyp.name)
+        shutil.copy2(test_hyp, results_dir / f"{output_stem}.test.txt")
         test_json = stage_dir / "runs" / f"{stem}{suffix}.test.json"
         sel_json = stage_dir / "selections" / f"{stem}{suffix}.json"
-        shutil.copy2(test_json, scores_out / test_json.name)
-        shutil.copy2(sel_json, selections_out / sel_json.name)
+        shutil.copy2(test_json, scores_out / f"{output_stem}.test.json")
+        shutil.copy2(sel_json, selections_out / f"{output_stem}.json")
 
 
 def create_bundle_zip(bundle_path: Path, seq_reports: Path, tr_reports: Path, results_dir: Path) -> Path:
@@ -336,7 +339,7 @@ def create_bundle_zip(bundle_path: Path, seq_reports: Path, tr_reports: Path, re
         (results_dir, "*.txt"),
         (ROOT / "reports/figures", "*.png"),
         (seq_reports, "*"),
-        (tr_reports / "scores", "*.json"),
+        (tr_reports / "scores", "**/*.json"),
         (tr_reports / "selections", "*.json"),
     ]
     files: list[Path] = [p for p in patterns if p.is_file()]
@@ -384,7 +387,10 @@ def run_stage3(args) -> None:
         "transformer_h2": args.transformer_h2_checkpoint,
         "transformer_no_warmup": args.transformer_no_warmup_checkpoint,
     }
+    transformer_test_scores = []
     for spec in TRANSFORMER_SPECS:
+        if args.skip_ablation and not spec.required:
+            continue
         ckpt_path = ckpt_map[spec.ckpt_arg]
         if not ckpt_path.is_file():
             if spec.required:
@@ -403,26 +409,32 @@ def run_stage3(args) -> None:
             device=device,
             seed=args.seed,
         )
+        if not spec.dev_only:
+            suffix = f"-{spec.decoding}" if spec.decoding != "greedy" else ""
+            transformer_test_scores.append(tr_reports / f"scores/{spec.run_stem}-{args.seed}{suffix}.test.json")
 
     if not args.skip_postprocess:
         test_jsons = [
             seq_reports / "test_score.json",
             seq_reports / "test_beam4_score.json",
-            tr_reports / f"scores/transformer-{args.seed}.test.json",
-            tr_reports / f"scores/transformer-{args.seed}-beam4.test.json",
-            tr_reports / f"scores/transformer_h2-{args.seed}.test.json",
-            tr_reports / f"scores/transformer_no_warmup-{args.seed}.test.json",
+            *transformer_test_scores,
         ]
-        existing_tests = [str(p) for p in test_jsons if p.is_file()]
-        _run_cmd([sys.executable, str(ROOT / "scripts/summarize_results.py"), "--results", *existing_tests, "--output-dir", str(results_dir)])
+        _run_cmd([sys.executable, str(ROOT / "scripts/summarize_results.py"), "--results", *map(str, test_jsons), "--output-dir", str(results_dir)])
         _run_cmd([
             sys.executable, str(ROOT / "scripts/summarize_results.py"),
             "--results", str(seq_reports / "test_score.json"), str(seq_reports / "test_beam4_score.json"),
             "--output-dir", str(seq_reports),
         ])
-        _run_cmd([sys.executable, str(ROOT / "scripts/error_analysis.py"), "--data-dir", str(args.data_dir)])
-        _run_cmd([sys.executable, str(ROOT / "scripts/plot_week4_figures.py")])
-        _run_cmd([sys.executable, str(ROOT / "scripts/plot_week5_figures.py"), "--verify-predictions"])
+        if args.seed == 42:
+            _run_cmd([sys.executable, str(ROOT / "scripts/error_analysis.py"), "--data-dir", str(args.data_dir)])
+            _run_cmd([sys.executable, str(ROOT / "scripts/plot_week4_figures.py")])
+            _run_cmd([
+                sys.executable, str(ROOT / "scripts/plot_week5_figures.py"),
+                "--checkpoint", str(args.transformer_checkpoint), "--data-dir", str(args.data_dir),
+                "--device", device, "--verify-predictions",
+            ])
+        else:
+            print("-> Biểu đồ và phân tích lỗi của báo cáo chỉ dùng seed 42.", flush=True)
 
     if args.bundle_zip is not None:
         create_bundle_zip(args.bundle_zip, seq_reports, tr_reports, results_dir)
@@ -443,6 +455,7 @@ def parse_args(argv=None):
     parser.add_argument("--work-dir", type=Path, default=ROOT / "runs/stage3_eval")
     parser.add_argument("--bundle-zip", type=Path, default=None, help="Đóng gói tất cả kết quả nhỏ vào file zip để tải từ Colab về máy")
     parser.add_argument("--skip-postprocess", action="store_true")
+    parser.add_argument("--skip-ablation", action="store_true", help="Chỉ đánh giá hai checkpoint chính")
     return parser.parse_args(argv)
 
 

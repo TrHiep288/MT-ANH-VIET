@@ -5,9 +5,10 @@
 - Dữ liệu: IWSLT'15 Anh–Việt, 132.137 cặp train, 1.553 câu dev, 1.268 câu test.
 - Mô hình: Seq2seq LSTM hai tầng với Bahdanau attention; 10.805.672 tham số.
 - Huấn luyện: toàn bộ train, batch 16, AMP trên Tesla T4, seed 42. Dừng sớm ở epoch 18 sau bốn epoch không tăng dev BLEU.
-- Checkpoint chọn trên dev: epoch 14; dev BLEU **19,3612** (Greedy, tối đa 150 token) và **20,9221** (Beam Search `k=4, α=0,6`, tối đa 149 token).
-- Đánh giá cuối trên test (Tesla T4, `batch_size=32`, `FP32`, bật CUDA warm-up): corpus SacreBLEU **21,2894** (Greedy, `273,61` câu/giây) và **22,9964** (Beam4, `179,75` câu/giây), phân biệt hoa/thường, tokenizer 13a, exp smoothing. Các file selection từ dev đều đã được khóa trước khi chấm test.
-- Bảng test dùng Beam4 cố định cho Seq2seq và Transformer để đối chiếu ở cùng `k=4` và `α=0,6`. Beam6 đạt dev BLEU cao nhất cho Seq2seq (**21,07** so với **20,92** của Beam4) và chỉ được chấm trên dev.
+- Checkpoint chọn trên dev: epoch 14. Lượt chấm trên RTX 4050 Laptop đạt 19,3580 BLEU với Greedy và 20,9245 với Beam4.
+- Test trên RTX 4050 Laptop, batch 32, FP32, khởi động CUDA: 21,2648 BLEU (191,13 câu/giây) với Greedy và 23,0477 BLEU (72,90 câu/giây) với Beam4. Bản ghi lựa chọn từ dev đã được khóa trước khi chấm test.
+- Bảng test cố định Beam4 cho hai mô hình. Beam6 có BLEU dev cao nhất cho Seq2seq (21,09). Beam2 và Beam6 chỉ chấm trên dev.
+
 - Thời gian train ghi nhận: 20.095,3 giây (khoảng 5 giờ 35 phút) trên Tesla T4.
 
 Chỉ có **một seed**, vì vậy chưa thể ước lượng độ lệch chuẩn giữa các lần train. Dev và test là hai tập khác nhau; test BLEU cao hơn dev BLEU không có nghĩa mô hình đã tiếp tục học sau epoch 14.
@@ -19,9 +20,9 @@ Chỉ có **một seed**, vì vậy chưa thể ước lượng độ lệch chu
 | Độ dài nguồn | Số câu | Corpus BLEU |
 |---|---:|---:|
 | 1–10 từ | 292 | 21,9816 |
-| 11–20 từ | 445 | 23,3729 |
-| 21–40 từ | 416 | 20,9862 |
-| Trên 40 từ | 115 | 18,4876 |
+| 11–20 từ | 445 | 23,2595 |
+| 21–40 từ | 416 | 20,9998 |
+| Trên 40 từ | 115 | 18,4714 |
 
 Nhóm trên 40 từ có BLEU thấp nhất. Xu hướng này phù hợp với những lỗi lặp, bỏ ý và dịch sai thuật ngữ quan sát trong các ví dụ dài. Chênh lệch BLEU giữa các nhóm còn chịu ảnh hưởng của chủ đề và độ khó câu, nên không thể quy toàn bộ cho độ dài.
 

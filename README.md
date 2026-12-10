@@ -51,14 +51,24 @@ python scripts/predict_seq2seq.py --checkpoint runs/seq2seq_b16_seed42/best.pt -
 - Train trên GPU (`max_train_len=128`, tích lũy gradient batch hiệu dụng 64, Noam warm-up 4.000 bước, label smoothing 0,1) và đánh giá công bằng trên GPU FP32 (`--no-amp --batch-size 32`):
 
 ```bash
-python src/train_transformer.py --seed 42 --epochs 12
-python scripts/evaluate_model.py --checkpoint checkpoints/transformer-42.pt --config configs/transformer_beam4.json --seed 42 --batch-size 32 --no-amp
+python src/train_transformer.py --seed 42 --epochs 12 --checkpoint-dir runs/transformer_epoch12/checkpoints --results-dir runs/transformer_epoch12
 ```
 
-Để chạy lại toàn bộ bảng đối chiếu, beam sweep trên dev và hai ablation trên cùng GPU, chuẩn bị [đủ 4 checkpoint](#bàn-giao-dữ-liệu--checkpoint-seed-42) rồi chạy:
+**Chạy tiếp từ checkpoint epoch 12 để kiểm tra dừng sớm.** Lệnh đầu tạo checkpoint epoch 12 trong thư mục riêng. Để dùng checkpoint epoch 12 đã lưu, đặt nó tại `checkpoints/transformer-epoch12-42.pt`. Sau đó chạy:
+
+```powershell
+$run = "runs/transformer_seed42_resume_$(Get-Date -Format 'yyyyMMdd_HHmmss')"
+New-Item -ItemType Directory -Path "$run/checkpoints"
+Copy-Item -LiteralPath checkpoints/transformer-epoch12-42.pt -Destination "$run/checkpoints/transformer-42.pt"
+python src/train_transformer.py --resume --seed 42 --epochs 50 --device cuda --checkpoint-dir "$run/checkpoints" --results-dir "$run"
+```
+
+Script theo dõi BLEU dev và dừng khi điểm này không cải thiện trong 4 epoch liên tiếp, hoặc khi đạt giới hạn 50 epoch. Lượt chạy tiếp seed 42 đã dừng sớm ở epoch 25 và chọn checkpoint epoch 21 với **25,10 BLEU dev**.
+
+Để chạy lại bảng đối chiếu chính và beam sweep trên dev, chuẩn bị [hai checkpoint chính](#bàn-giao-dữ-liệu--checkpoint-seed-42) rồi chạy:
 
 ```bash
-python scripts/run_stage3_eval.py --device cuda --batch-size 32
+python scripts/run_stage3_eval.py --device cuda --batch-size 32 --skip-ablation
 ```
 
 Để chấm riêng hai ablation Transformer hoặc tạo lại checkpoint, xem [lệnh tái lập ablation](docs/transformer-handover.md#tái-lập-ablation-transformer-seed-42).
@@ -68,31 +78,35 @@ python scripts/run_stage3_eval.py --device cuda --batch-size 32
 tensorboard --logdir results/tensorboard
 ```
 
+Log bàn giao nằm trong thư mục `tensorboard` trên [Drive của nhóm](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9). Giải nén `tensorboard_logs.zip` để xem giai đoạn ban đầu. File `events.out.tfevents.1796878462.PC-Trhiep.25100.0` ghi loss, BLEU dev và learning rate của Transformer từ epoch 13 đến 25. Có thể đặt các lượt vào các thư mục con cùng một thư mục log rồi truyền thư mục đó cho `tensorboard --logdir`.
+
 - Mọi kết quả chính thức phải đi qua [quy trình `dev → freeze → test`](docs/data-and-evaluation.md#chấm-điểm-và-khóa-test): `python -m src.evaluate score` (`dev`) → `python -m src.evaluate freeze` → `python -m src.evaluate score` (`test` kèm `--selection`).
 - `scripts/summarize_results.py` tạo `results/runs.csv` và `results/summary.md` chỉ từ file kết quả thật; **không dùng kết quả fixture unit test làm kết quả báo cáo**.
 - Hai mô hình phải dùng cùng dữ liệu, Shared BPE và giao thức chấm; khi so thời gian/tốc độ giải mã cần đo trên **cùng thiết bị và cùng batch size**; báo cáo đúng số seed thực tế (đối chiếu chính và demo của nhóm sử dụng **Seed 42**).
 
-## Kết quả đối chiếu công bằng trên Tesla T4 (Seed 42, `batch_size=32`, `FP32`)
-| Mô hình / Biến thể | Giải mã | Dev BLEU | Test BLEU | Tốc độ Test (câu/giây) | Tham số |
+## Kết quả đối chiếu trên RTX 4050 Laptop (Seed 42, batch 32, FP32)
+
+Hai checkpoint (Seq2seq epoch 14 và Transformer epoch 21) được đánh giá trên cùng RTX 4050 Laptop, batch 32, FP32, có lượt khởi động CUDA trước khi đo tốc độ. Seq2seq được huấn luyện trên Tesla T4, Transformer trên RTX 4050 Laptop.
+
+| Mô hình | Giải mã | Dev BLEU | Test BLEU | Tốc độ test (câu/giây) | Tham số |
 |---|---|---:|---:|---:|---:|
-| Seq2seq BiLSTM + Bahdanau | Greedy | 19,36 | 21,29 | 273,61 | 10.805.672 |
-| Seq2seq BiLSTM + Bahdanau | Beam4 (`k=4, α=0,6`) | 20,92 | 23,00 | 179,75 | 10.805.672 |
-| Transformer thu gọn (`h=4`) | Greedy | 24,41 | 27,30 | 76,56 | 9.818.280 |
-| **Transformer thu gọn (`h=4`)** | **Beam4 (`k=4, α=0,6`)** | **25,41** | **27,96** | 19,41 | **9.818.280** |
-| Ablation Transformer (`h=2`) | Greedy | 24,28 | 26,98 | 75,37 | 9.818.280 |
-| Ablation Transformer (Bỏ Warm-up) | Greedy | 1,55 | 1,95 | 65,13 | 9.818.280 |
+| Seq2seq BiLSTM + Bahdanau | Greedy | 19,36 | 21,26 | 191,13 | 10.805.672 |
+| Seq2seq BiLSTM + Bahdanau | Beam4 | 20,92 | 23,05 | 72,90 | 10.805.672 |
+| Transformer (epoch 21) | Greedy | 25,10 | 27,89 | 28,72 | 9.818.280 |
+| Transformer (epoch 21) | Beam4 | 25,85 | 28,49 | 30,44 | 9.818.280 |
 
-*Ablation Beam Size (`k ∈ {2, 4, 6}` trên tập `dev`, so với mốc `Greedy`):*
-- **Seq2seq:** Greedy `19,36` → Beam2 `20,47` → Beam4 `20,92` → Beam6 `21,07`.
-- **Transformer:** Greedy `24,41` → Beam2 `25,03` → Beam4 **`25,41`** → Beam6 `25,24`.
+BLEU dev theo thứ tự Greedy / Beam2 / Beam4 / Beam6.
 
-Bảng test dùng Beam4 cố định cho cả hai mô hình để đối chiếu ở cùng `k=4` và `α=0,6`. Trên dev, Beam6 cho BLEU cao nhất với Seq2seq (21,07), còn Beam4 cho BLEU cao nhất với Transformer (25,41) trong các cấu hình đã thử. Beam6 của Seq2seq chỉ được chấm trên dev.
+- Seq2seq 19,36 / 20,48 / 20,92 / 21,09.
+- Transformer 25,10 / 25,58 / 25,85 / 25,90.
 
-*Ghi chú phạm vi & thiết lập:*
-- Toàn bộ bảng kết quả Seed 42 ở trên đều đã đánh giá đồng nhất trên **cùng GPU `Tesla T4`, `batch_size=32`, `FP32`, bật CUDA warm-up**.
-- Về phần cứng huấn luyện: Seq2seq train trên Tesla T4 (`20.095s`, epoch 14), Transformer train trên RTX 4050 Laptop 6GB (`12.712s`, epoch 12, lọc `len ≤ 128` giữ `99,74%` tập `train`); khi đối chiếu suy luận, hai checkpoint đều được đưa lên cùng Tesla T4. Chi tiết đối chiếu thiết lập kỹ thuật xem tại [docs/transformer-handover.md](docs/transformer-handover.md).
+Beam6 đạt BLEU dev cao nhất cho cả Seq2seq (21,09) và Transformer (25,90) trong các cấu hình đã thử. Bảng test dùng cố định Greedy và Beam4 để đối chiếu hai mô hình với cùng chiến lược giải mã. Beam2 và Beam6 chỉ chấm trên dev.
 
-Xem chi tiết tại [bảng tổng kết](results/summary.md), [bảng chạy chi tiết](results/runs.csv), [báo cáo Seq2seq](reports/seq2seq_b16_seed42/analysis.md) và [phân tích lỗi 20 câu & độ dài](reports/error_analysis.md).
+Transformer seed 42 được chạy tiếp từ epoch 12. BLEU dev theo log huấn luyện đạt đỉnh 25,10 ở epoch 21. Bốn epoch tiếp theo lần lượt đạt 24,93 / 24,62 / 24,99 / 25,01, nên lượt chạy dừng sớm ở epoch 25. Điểm trong bảng đến từ lượt chấm riêng trên checkpoint đã lưu.
+
+Bảng ablation lịch sử trên Tesla T4 dùng mốc Transformer chuẩn epoch 12 (27,30 BLEU test Greedy). Biến thể h=2 đạt 26,98 và lịch warm-up 1 bước đạt 1,95. Đối chứng warm-up riêng với cùng ngân sách 12 epoch trên RTX 4050 Laptop đạt 27,07 BLEU với lịch 4.000 bước và 2,13 với lịch 1 bước.
+
+Xem [bảng tổng kết](results/summary.md), [phân tích lỗi](reports/error_analysis.md), [lịch sử train](reports/transformer_seed42/history.json) và [bản ghi dừng sớm](reports/transformer_seed42/training_outcome.json).
 
 ## Minh họa Demo chung & Phân tích
 - **Chạy Demo web so sánh song song Seq2seq và Transformer (Seed 42):**
@@ -115,13 +129,12 @@ python scripts/plot_week5_figures.py --verify-predictions
 `data/`, `runs/`, `checkpoints/`, và các tệp `.pt` không đưa trực tiếp vào kho Git theo quy định kích thước tệp. Để chạy Web Demo và tái lập đánh giá Seed 42 sau khi `git clone`:
 
 1. Chuẩn bị dữ liệu và BPE: chạy 3 lệnh `download_data.py` → `prepare_data.py` → `train_bpe.py` ở mục cài đặt phía trên.
-2. Tải checkpoint Seed 42 từ [thư mục Google Drive](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9?usp=drive_link) và đặt theo các đường dẫn dưới đây. Demo và bảng đối chiếu hai mô hình dùng hai tệp đầu. Bảng đầy đủ gồm cả hai ablation cần thêm hai tệp cuối.
-   - `runs/seq2seq_b16_seed42/best.pt` — Seq2seq BiLSTM + Bahdanau (`41,2 MB`, epoch 14)
-   - `checkpoints/transformer-42.pt` — Transformer thu gọn (`122,3 MB`, epoch 12)
-   - `checkpoints/transformer_h2-42.pt` — ablation `h=2`.
-   - `checkpoints/transformer_no_warmup-42.pt` — ablation `warmup_steps=1`.
+2. Đặt các checkpoint chính dùng cho demo và đánh giá.
+   - `runs/seq2seq_b16_seed42/best.pt` — Seq2seq epoch 14.
+   - `checkpoints/transformer-42.pt` — Transformer epoch 21. SHA-256 `1ed75c5bed408bf63a35eeedf05a739b5f587d63d4e76896dcd7249d4a7f2629`.
 
-   Nếu thiếu checkpoint ablation, dùng [lệnh huấn luyện lại](docs/transformer-handover.md#tái-lập-ablation-transformer-seed-42).
+   Tải Transformer từ thư mục [Transformer epoch 21 trên Drive](https://drive.google.com/drive/folders/1HuBCpLtNIDevJCZTtG8nKmY_RVQ8tMyD), rồi đối chiếu SHA-256 ở trên. File cùng tên ở cấp `MT-ANH-VIET/checkpoints` trên Drive là bản epoch 12. Khi cần chạy tiếp từ bản đó, lưu vào `checkpoints/transformer-epoch12-42.pt`. Checkpoint Seq2seq và các bản ablation nằm trong [Drive của nhóm](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9). Xem [lệnh tái lập ablation](docs/transformer-handover.md#tái-lập-ablation-transformer-seed-42) để dùng đúng checkpoint và cấu hình.
+
 3. Chạy kiểm tra và khởi động giao diện demo:
 
 ```bash

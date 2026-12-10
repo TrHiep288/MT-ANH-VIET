@@ -249,8 +249,9 @@ def test_stage3_transformer_uses_distinct_staging_dirs(tmp_path, monkeypatch):
     from scripts import run_stage3_eval as stage3
 
     commands = []
+    copies = []
     monkeypatch.setattr(stage3, "_run_cmd", commands.append)
-    monkeypatch.setattr(stage3.shutil, "copy2", lambda source, target: None)
+    monkeypatch.setattr(stage3.shutil, "copy2", lambda source, target: copies.append((source, target)))
 
     work_dir = tmp_path / "work"
     for spec in stage3.TRANSFORMER_SPECS:
@@ -258,7 +259,7 @@ def test_stage3_transformer_uses_distinct_staging_dirs(tmp_path, monkeypatch):
             spec,
             python_exe=sys.executable,
             data_dir=tmp_path / "data",
-            checkpoint=tmp_path / f"{spec.run_stem}-42.pt",
+            checkpoint=tmp_path / f"{spec.run_stem}-epoch21-42.pt",
             results_dir=tmp_path / "results",
             reports_dir=tmp_path / "reports",
             work_dir=work_dir,
@@ -278,6 +279,19 @@ def test_stage3_transformer_uses_distinct_staging_dirs(tmp_path, monkeypatch):
         "transformer_no_warmup_greedy",
     }
     assert all(path.is_dir() and path.parent == work_dir for path in staging_paths)
+    score_dir = tmp_path / "reports/scores"
+    assert {target.name for _, target in copies if target.parent == score_dir} == {
+        "transformer-42.dev.json",
+        "transformer-42.test.json",
+        "transformer-42-beam2.dev.json",
+        "transformer-42-beam4.dev.json",
+        "transformer-42-beam4.test.json",
+        "transformer-42-beam6.dev.json",
+        "transformer_h2-42.dev.json",
+        "transformer_h2-42.test.json",
+        "transformer_no_warmup-42.dev.json",
+        "transformer_no_warmup-42.test.json",
+    }
 
 
 def test_plot_attention_sample_handles_missing_data_gracefully(tmp_path):

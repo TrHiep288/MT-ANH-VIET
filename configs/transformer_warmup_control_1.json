@@ -1,0 +1,22 @@
+{
+  "model": "transformer",
+  "d_model": 256,
+  "nhead": 4,
+  "num_encoder_layers": 3,
+  "num_decoder_layers": 3,
+  "dim_feedforward": 1024,
+  "dropout": 0.1,
+  "share_embeddings": true,
+  "optimizer": "adam",
+  "lr": 0.0005,
+  "warmup_steps": 1,
+  "batch_size": 32,
+  "gradient_accumulation_steps": 2,
+  "max_train_len": 128,
+  "label_smoothing": 0.1,
+  "clip_grad_norm": 1.0,
+  "max_epochs": 12,
+  "patience": 12,
+  "max_len": 150,
+  "decoding": "greedy"
+}

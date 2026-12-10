@@ -308,7 +308,10 @@ def plot_attention_sample(
         source_tokens=src_labels,
         target_tokens=tgt_labels,
         attention=attn_matrix,
-        title=f"Transformer Cross-Attention (Tầng 3, TB 4 Heads{title_suffix})",
+        title=(
+            f"Transformer Cross-Attention (Tầng {len(cross_attns)}, TB {cross_attns[-1].size(1)} Heads{title_suffix})"
+            f"\nCheckpoint epoch {ckpt_epoch} · Beam4"
+        ),
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
@@ -321,6 +324,11 @@ def plot_ablation_comparison(scores_dir: Path, out_path: Path):
     plt.rcParams["font.sans-serif"] = ["Segoe UI", "Arial", "DejaVu Sans", "sans-serif"]
     plt.rcParams["axes.unicode_minus"] = False
 
+    archived_scores = scores_dir / "epoch12_ablation"
+    historical = archived_scores.is_dir()
+    if historical:
+        scores_dir = archived_scores
+
     entries = [
         ("Transformer chuẩn\n(h=4, Warm-up 4000, Beam4)", scores_dir / "transformer-42-beam4.test.json", "#2ecc71"),
         ("Transformer chuẩn\n(h=4, Warm-up 4000, Greedy)", scores_dir / "transformer-42.test.json", "#4a90e2"),
@@ -328,13 +336,19 @@ def plot_ablation_comparison(scores_dir: Path, out_path: Path):
         ("Ablation: Bỏ Warm-up\n(h=4, warmup=1, Greedy)", scores_dir / "transformer_no_warmup-42.test.json", "#e74c3c"),
     ]
     labels = [label for label, _, _ in entries]
+    if not all(path.is_file() for _, path, _ in entries):
+        print("-> Bỏ qua ablation_comparison.png vì thiếu bản ghi điểm.")
+        return
     scores = [load_score(path) for _, path, _ in entries]
     colors = [color for _, _, color in entries]
 
     fig, ax = plt.subplots(figsize=(8.5, 4.6))
     bars = ax.bar(labels, scores, width=0.52, color=colors, edgecolor="black", linewidth=1.0)
     ax.set_ylabel("SacreBLEU trên tập Test (tst2013)", fontsize=11, fontweight="bold")
-    ax.set_title("Nghiên cứu Ablation Study: Ảnh hưởng của Warm-up, Số Head và Beam Search", fontsize=12, fontweight="bold", pad=12)
+    title = "Ablation Transformer: Warm-up, số head và beam search"
+    if historical:
+        title += " (mốc chuẩn epoch 12)"
+    ax.set_title(title, fontsize=12, fontweight="bold", pad=12)
     ax.set_ylim(0, math.ceil(max(scores) + 3.5))
     ax.grid(axis="y", linestyle="--", alpha=0.5)
     plt.xticks(fontsize=9)
@@ -462,6 +476,15 @@ def main(argv=None):
     parser.add_argument("--verify-predictions", action="store_true", help="Kiểm tra khớp từng chữ với file dự đoán test đã chấm")
     parser.add_argument("--show-eos", action="store_true", help="Giữ token <eos> trên heatmap thay vì ẩn cho khớp Seq2seq")
     args = parser.parse_args(argv)
+    test_en_path = args.test_src or (args.data_dir / "processed/test.en")
+    test_en_lines = read_lines(test_en_path) if args.verify_predictions or test_en_path.is_file() else None
+    beam_preds = None
+    if args.verify_predictions:
+        if not args.checkpoint.is_file():
+            raise FileNotFoundError(f"Thiếu checkpoint để đối chiếu bản dịch: {args.checkpoint}")
+        beam_preds = read_lines(args.beam_preds)
+        if len(beam_preds) != len(test_en_lines):
+            raise ValueError("Số bản dịch Beam4 không khớp số câu nguồn trong tập test.")
 
     plot_length_bleu(ROOT / "reports/error_analysis_stats.json", ROOT / "reports/figures/length_bleu.png")
     plot_ablation_comparison(ROOT / "reports/transformer_seed42/scores", ROOT / "reports/figures/ablation_comparison.png")
@@ -503,18 +526,14 @@ def main(argv=None):
         hide_eos=hide_eos,
         device=args.device,
     )
-    test_en_path = args.test_src or (args.data_dir / "processed/test.en")
-    if not test_en_path.is_file():
+    if test_en_lines is None:
         print(f"-> Bỏ qua attention heatmap các câu test vì không tìm thấy tệp nguồn: {test_en_path}")
         return
-    test_en_lines = read_lines(test_en_path)
-    beam_preds_path = args.beam_preds
-    beam_preds = read_lines(beam_preds_path) if args.verify_predictions and beam_preds_path.is_file() else None
     for line_no in (571, 141, 319):
         if line_no > len(test_en_lines):
             print(f"-> Bỏ qua Câu Test #{line_no}: tệp nguồn chỉ có {len(test_en_lines)} dòng.")
             continue
-        expected = beam_preds[line_no - 1] if beam_preds is not None and line_no <= len(beam_preds) else None
+        expected = beam_preds[line_no - 1] if beam_preds is not None else None
         plot_attention_sample(
             args.checkpoint,
             args.config,

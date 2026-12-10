@@ -1,0 +1,12 @@
+{
+  "seed": 42,
+  "resume_from_epoch": 12,
+  "epoch_limit": 50,
+  "best_epoch": 21,
+  "training_dev_bleu": 25.0961,
+  "stopped_epoch": 25,
+  "stop_reason": "early_stopping",
+  "patience": 4,
+  "train_seconds_through_stop": 17443.1,
+  "checkpoint_sha256": "1ed75c5bed408bf63a35eeedf05a739b5f587d63d4e76896dcd7249d4a7f2629"
+}
