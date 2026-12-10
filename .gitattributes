@@ -2,4 +2,4 @@
 *.pdf binary
 
 # Preserve the exact bytes used to hash the original controlled warm-up configs.
-configs/transformer_warmup_control_*.json -text
+configs/transformer_warmup_control_*.json -text whitespace=cr-at-eol
