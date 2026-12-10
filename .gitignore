@@ -30,7 +30,8 @@ runs/
 # Experiment results
 results/runs/
 results/selections/
-# results/tensorboard/ được giữ trên Git để lưu log TensorBoard Seed 42
+# Giữ các log mẫu đã theo dõi. Bỏ qua log TensorBoard sinh thêm.
+results/tensorboard/**/events.out.tfevents.*
 
 # IDE
 .vscode/

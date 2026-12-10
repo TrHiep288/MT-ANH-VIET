@@ -460,7 +460,10 @@ def main():
                 history = [row for row in existing_history if isinstance(row, dict) and int(row.get("epoch", 0)) < start_epoch]
         print(f"-> [RESUME] Đã khôi phục checkpoint Epoch {best_epoch} (Dev BLEU: {best_dev_bleu:.2f}). Bắt đầu huấn luyện tiếp từ Epoch {start_epoch}!", flush=True)
 
+    last_epoch = start_epoch - 1
+    stop_reason = "đạt giới hạn epoch"
     for epoch in range(start_epoch, max_epochs + 1):
+        last_epoch = epoch
         epoch_start = time.perf_counter()
         if device.type == "cuda":
             torch.cuda.synchronize(device)
@@ -566,6 +569,7 @@ def main():
             patience_counter += 1
             print(f" -> (Patience: {patience_counter}/{patience})", flush=True)
             if patience_counter >= patience:
+                stop_reason = f"early stopping sau {patience} epoch liên tiếp không cải thiện BLEU dev"
                 print(f"\n[Early Stopping] Dev BLEU không cải thiện sau {patience} epoch liên tiếp.", flush=True)
                 break
 
@@ -573,7 +577,11 @@ def main():
             torch.cuda.empty_cache()
 
     writer.close()
-    print(f"\n=== Huấn luyện hoàn tất! Checkpoint tốt nhất tại Epoch {best_epoch} với Dev BLEU = {best_dev_bleu:.2f} ===")
+    print(
+        f"\n=== Huấn luyện hoàn tất ở epoch {last_epoch}/{max_epochs} ({stop_reason}). "
+        f"Checkpoint tốt nhất ở epoch {best_epoch}, BLEU dev = {best_dev_bleu:.2f}. ===",
+        flush=True,
+    )
     print(f"Lịch sử huấn luyện đã lưu tại: {latest_history_path} (và {run_history_path})", flush=True)
 
     # Load best checkpoint for final dev evaluation only (không tự chấm tập test trong lúc train)
