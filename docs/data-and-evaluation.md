@@ -168,7 +168,7 @@ Seq2seq hỗ trợ `beam_size=4`, GNMT `alpha=0.6`, `max_new_tokens=149`; giới
 149 đếm token được sinh, không tính BOS. Cấu hình nằm riêng trong
 `configs/seq2seq_beam4.json`; giữ nguyên cấu hình Greedy của checkpoint.
 Bảng test cố định Beam4 cho cả Seq2seq và Transformer để so sánh ở cùng
-`k=4` và `α=0,6`. Beam6 có dev BLEU cao nhất cho Seq2seq (21,07) và chỉ được
+`k=4` và `α=0,6`. Beam6 có dev BLEU cao nhất cho Seq2seq (21,09) và chỉ được
 chấm trên dev. Ví dụ sau khóa cấu hình Beam4 đã chấm trên dev và ghi BLEU
 Beam4 và Greedy thành hai kết quả riêng.
 
