@@ -17,6 +17,7 @@ import argparse
 import itertools
 import random
 import time
+import warnings
 from typing import List, Dict, Optional, Tuple
 
 import numpy as np
@@ -29,6 +30,7 @@ from src.data import ROOT, read_json, read_lines, write_json, write_lines, sha25
 from src.dataset import TranslationDataset, collate_batch
 from src.models import Transformer
 from src.tokenizer import PAD, BOS, EOS
+from src.training_state import capture_rng, restore_rng, save_checkpoint
 
 FIXED_BEAMS = {"beam2": 2, "beam4": 4, "beam6": 6}
 
@@ -292,7 +294,55 @@ def evaluate_dev_loss(
     return total_loss / max(1, total_tokens)
 
 
-def main():
+def _restore_training(checkpoint, model, optimizer, scheduler, scaler, settings):
+    """Khôi phục từ epoch đã ghi xong. Chấp nhận checkpoint best kiểu cũ."""
+    required = {"epoch", "model_state_dict", "optimizer_state_dict", "scheduler_step_num",
+                "config", "seed", "dev_bleu", "total_train_seconds"}
+    if not isinstance(checkpoint, dict) or not required.issubset(checkpoint):
+        raise ValueError("Checkpoint thiếu trạng thái cần thiết để chạy tiếp.")
+    if checkpoint["seed"] != settings["seed"]:
+        raise ValueError("Seed không khớp checkpoint.")
+    saved_config = {k: v for k, v in checkpoint["config"].items() if k != "max_epochs"}
+    if saved_config != settings["config"]:
+        raise ValueError("Cấu hình huấn luyện không khớp checkpoint.")
+
+    if "resume_version" in checkpoint:
+        if checkpoint["resume_version"] != 1 or checkpoint.get("settings") != settings:
+            raise ValueError("Dữ liệu, tokenizer hoặc thiết lập chạy tiếp không khớp checkpoint.")
+        epoch = checkpoint["epoch"]
+        best = checkpoint["best"]
+        history = checkpoint["history"]
+        if (not history or history[-1]["epoch"] != epoch or not 1 <= best["epoch"] <= epoch
+                or checkpoint["patience_counter"] != epoch - best["epoch"]):
+            raise ValueError("Lịch sử, checkpoint tốt nhất và bộ đếm dừng sớm không khớp.")
+        if scaler is not None:
+            scaler.load_state_dict(checkpoint["scaler_state_dict"])
+    else:
+        warnings.warn(
+            "Checkpoint cũ chỉ lưu epoch tốt nhất, thiếu trạng thái RNG và AMP. "
+            "Lượt chạy tiếp có thể khác huấn luyện liên tục.",
+            RuntimeWarning,
+        )
+
+    model.load_state_dict(checkpoint["model_state_dict"])
+    optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+    for parameter, state in optimizer.state.items():
+        for key in ("exp_avg", "exp_avg_sq"):
+            if key not in state or state[key].shape != parameter.shape:
+                raise ValueError("Trạng thái Adam không khớp trọng số Transformer.")
+    scheduler.step_num = checkpoint["scheduler_step_num"]
+    for group in optimizer.param_groups:
+        group["lr"] = scheduler.rate(scheduler.step_num + 1)
+
+
+def _log_epoch(writer, row):
+    writer.add_scalar("Loss/Train", row["train_loss"], row["epoch"])
+    writer.add_scalar("Loss/Dev", row["dev_loss"], row["epoch"])
+    writer.add_scalar("Metric/Dev_BLEU", row["dev_bleu"], row["epoch"])
+    writer.add_scalar("Hyperparameters/Learning_Rate", row["learning_rate"], row["epoch"])
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Train Transformer for English-Vietnamese NMT")
     parser.add_argument("--config", type=Path, default=ROOT / "configs/transformer.json", help="Path to config JSON")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
@@ -308,12 +358,29 @@ def main():
     parser.add_argument("--beam-size", type=int, default=None, help="Beam size for beam search (mặc định đọc từ config)")
     parser.add_argument("--length-penalty", type=float, default=None, help="Length penalty factor for beam search (mặc định đọc từ config)")
     parser.add_argument("--run-name", type=str, default=None, help="Tên tiền tố lưu checkpoint/kết quả (mặc định lấy theo tên file config)")
-    parser.add_argument("--resume", action="store_true", help="Tiếp tục huấn luyện từ checkpoint hiện tại nếu có")
-    args = parser.parse_args()
+    parser.add_argument("--resume", action="store_true", help="Tiếp tục từ .last.pt hoặc checkpoint cũ đã lưu")
+    args = parser.parse_args(argv)
 
     # Load configuration
     config = read_json(args.config)
     seed = args.seed
+    exp_prefix = args.run_name or args.config.stem
+    best_checkpoint_path = args.checkpoint_dir / f"{exp_prefix}-{seed}.pt"
+    last_checkpoint_path = args.checkpoint_dir / f"{exp_prefix}-{seed}.last.pt"
+    checkpoint = None
+    if args.resume:
+        resume_path = last_checkpoint_path if last_checkpoint_path.exists() else best_checkpoint_path
+        if not resume_path.is_file():
+            raise FileNotFoundError(f"--resume cần {last_checkpoint_path} hoặc {best_checkpoint_path}")
+        checkpoint = torch.load(resume_path, map_location="cpu", weights_only=True)
+        if not isinstance(checkpoint, dict):
+            raise ValueError("Checkpoint Transformer không hợp lệ.")
+        if resume_path == last_checkpoint_path and checkpoint.get("resume_version") != 1:
+            raise ValueError("Checkpoint .last.pt không hợp lệ.")
+        if checkpoint.get("resumable") is False:
+            raise FileNotFoundError(f"Thiếu {last_checkpoint_path}. File best dùng cho suy luận.")
+    elif last_checkpoint_path.exists() or best_checkpoint_path.exists():
+        raise FileExistsError("Checkpoint đã tồn tại. Dùng --resume hoặc chọn --checkpoint-dir mới.")
     set_seed(seed)
 
     device = torch.device(args.device)
@@ -380,7 +447,9 @@ def main():
     bleu_scorer = BLEU(tokenize="13a", lowercase=False, smooth_method="exp", effective_order=False)
     dev_references = read_lines(args.data_dir / "references/dev.vi")
 
-    max_epochs = args.epochs or config.get("max_epochs", 30)
+    max_epochs = args.epochs if args.epochs is not None else config.get("max_epochs", 30)
+    if max_epochs < 1:
+        raise ValueError("--epochs phải là số nguyên dương.")
     patience = config.get("patience", 4)
     clip_grad_norm = config.get("clip_grad_norm", 1.0)
     max_decode_len = config.get("max_len", 150)
@@ -391,7 +460,6 @@ def main():
 
     args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
     args.results_dir.mkdir(parents=True, exist_ok=True)
-    exp_prefix = args.run_name or args.config.stem
 
     beam_size = args.beam_size if args.beam_size is not None else config.get("beam_size")
     length_penalty = float(args.length_penalty if args.length_penalty is not None else config.get("length_penalty", 0.6))
@@ -409,174 +477,188 @@ def main():
         raise ValueError(f"--decoding {decoding_strategy} yêu cầu --beam-size {FIXED_BEAMS[decoding_strategy]} (nhận {beam_size})")
 
     suffix = f"-{decoding_strategy}" if decoding_strategy != "greedy" else ""
-    best_checkpoint_path = args.checkpoint_dir / f"{exp_prefix}-{seed}.pt"
     dev_hyp_path = args.results_dir / f"{exp_prefix}-{seed}{suffix}.dev.txt"
     run_history_path = args.results_dir / f"{exp_prefix}-{seed}.history.json"
     latest_history_path = args.results_dir / "history.json"
     history: List[Dict[str, object]] = []
 
-    # TensorBoard SummaryWriter
-    tb_dir = args.tensorboard_dir or (args.results_dir / "tensorboard" / f"{exp_prefix}-{seed}")
-    writer = SummaryWriter(log_dir=str(tb_dir))
-    print(f"TensorBoard log directory: {tb_dir}", flush=True)
-
-    print("\n--- Bắt đầu vòng huấn luyện ---", flush=True)
+    settings = {
+        "config": {k: v for k, v in config.items() if k != "max_epochs"},
+        "seed": seed,
+        "batch_size": batch_size,
+        "max_steps_per_epoch": args.max_steps_per_epoch,
+        "device": str(device),
+        "decoding": decoding_strategy,
+        "beam_size": beam_size,
+        "length_penalty": length_penalty,
+        "manifest_sha256": sha256(args.data_dir / "manifest.json"),
+        "tokenizer_sha256": sha256(args.data_dir / "bpe/metadata.json"),
+        "dev_reference_sha256": sha256(args.data_dir / "references/dev.vi"),
+    }
+    best = None
     total_train_seconds = 0.0
-
     start_epoch = 1
-    if args.resume and best_checkpoint_path.exists():
-        ckpt = torch.load(best_checkpoint_path, map_location=device, weights_only=True)
-        model.load_state_dict(ckpt["model_state_dict"])
-        if "optimizer_state_dict" in ckpt:
-            try:
-                opt_state = ckpt["optimizer_state_dict"]
-                model_params = [p for group in optimizer.param_groups for p in group["params"]]
-                saved_states = opt_state.get("state", {})
-                shape_ok = all(
-                    saved_states[i]["exp_avg"].shape == p.shape
-                    for i, p in enumerate(model_params)
-                    if i in saved_states and "exp_avg" in saved_states[i]
-                )
-                if shape_ok:
-                    optimizer.load_state_dict(opt_state)
-                else:
-                    print("-> [RESUME] Thứ tự tham số optimizer thay đổi, khởi tạo lại trạng thái Adam.", flush=True)
-            except Exception:
-                pass
-        start_epoch = ckpt.get("epoch", 0) + 1
-        best_dev_bleu = ckpt.get("dev_bleu", -1.0)
-        best_epoch = ckpt.get("epoch", 0)
-        total_train_seconds = ckpt.get("total_train_seconds", 0.0)
-        scheduler.step_num = ckpt.get("scheduler_step_num", (best_epoch * len(train_loader)) // accum_steps)
-        resumed_lr = scheduler.rate(scheduler.step_num + 1)
-        for p in optimizer.param_groups:
-            p["lr"] = resumed_lr
-        saved_history = ckpt.get("history")
-        if isinstance(saved_history, list):
-            history = [row for row in saved_history if isinstance(row, dict) and int(row.get("epoch", 0)) < start_epoch]
-        elif run_history_path.is_file():
-            existing_history = read_json(run_history_path)
-            if isinstance(existing_history, list):
-                history = [row for row in existing_history if isinstance(row, dict) and int(row.get("epoch", 0)) < start_epoch]
-        print(f"-> [RESUME] Đã khôi phục checkpoint Epoch {best_epoch} (Dev BLEU: {best_dev_bleu:.2f}). Bắt đầu huấn luyện tiếp từ Epoch {start_epoch}!", flush=True)
+    if checkpoint is not None:
+        _restore_training(checkpoint, model, optimizer, scheduler, scaler, settings)
+        start_epoch = checkpoint["epoch"] + 1
+        total_train_seconds = checkpoint["total_train_seconds"]
+        patience_counter = checkpoint.get("patience_counter", 0)
+        best = checkpoint.get("best")
+        if best is None:
+            best = {key: checkpoint[key] for key in (
+                "model_state_dict", "epoch", "seed", "config", "dev_bleu",
+                "scheduler_step_num", "total_train_seconds",
+            )}
+            best["resumable"] = False
+        best_epoch = best["epoch"]
+        best_dev_bleu = best["dev_bleu"]
+        history = list(checkpoint.get("history") or [])
+        if "resume_version" not in checkpoint and not history and run_history_path.is_file():
+            history = [row for row in read_json(run_history_path) if row["epoch"] < start_epoch]
+        if "resume_version" in checkpoint:
+            # last là nguồn khôi phục nếu tiến trình bị ngắt giữa hai lần ghi.
+            if not best_checkpoint_path.is_file() or best_epoch == checkpoint["epoch"]:
+                save_checkpoint(best_checkpoint_path, best)
+            write_json(run_history_path, history)
+            write_json(latest_history_path, history)
+        if patience_counter >= patience:
+            raise ValueError("Lượt chạy đã dừng sớm. Dùng checkpoint tốt nhất để đánh giá.")
+        if max_epochs < start_epoch:
+            raise ValueError(f"--epochs phải lớn hơn epoch đã lưu ({start_epoch - 1}).")
+        print(f"-> [RESUME] Đã nạp epoch {start_epoch - 1}, tốt nhất ở epoch {best_epoch}. "
+              f"Tiếp tục từ epoch {start_epoch}, patience {patience_counter}/{patience}.", flush=True)
 
-    last_epoch = start_epoch - 1
-    stop_reason = "đạt giới hạn epoch"
-    for epoch in range(start_epoch, max_epochs + 1):
-        last_epoch = epoch
-        epoch_start = time.perf_counter()
-        if device.type == "cuda":
-            torch.cuda.synchronize(device)
-        train_start = time.perf_counter()
+    tb_dir = args.tensorboard_dir or (args.results_dir / "tensorboard" / f"{exp_prefix}-{seed}")
+    print(f"TensorBoard log directory: {tb_dir}", flush=True)
+    with SummaryWriter(log_dir=str(tb_dir), purge_step=history[0]["epoch"] if history else None) as writer:
+        for row in history:
+            _log_epoch(writer, row)
+        if checkpoint is not None and "resume_version" in checkpoint:
+            restore_rng(checkpoint["rng_state"])
+        # Tránh giữ thêm bản sao CPU của trọng số và optimizer sau khi nạp.
+        del checkpoint
 
-        train_loss, steps = train_epoch(
-            model=model,
-            dataloader=train_loader,
-            optimizer=optimizer,
-            scheduler=scheduler,
-            criterion=criterion,
-            device=device,
-            vocab_size=vocab_size,
-            clip_grad_norm=clip_grad_norm,
-            scaler=scaler,
-            accum_steps=accum_steps,
-            max_steps=args.max_steps_per_epoch,
-        )
-        if device.type == "cuda":
-            torch.cuda.synchronize(device)
-        train_seconds = time.perf_counter() - train_start
-        total_train_seconds += train_seconds
+        last_epoch = start_epoch - 1
+        stop_reason = "đạt giới hạn epoch"
+        for epoch in range(start_epoch, max_epochs + 1):
+            last_epoch = epoch
+            epoch_start = time.perf_counter()
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            train_start = time.perf_counter()
 
-        if device.type == "cuda":
-            torch.cuda.empty_cache()
+            train_loss, steps = train_epoch(
+                model=model,
+                dataloader=train_loader,
+                optimizer=optimizer,
+                scheduler=scheduler,
+                criterion=criterion,
+                device=device,
+                vocab_size=vocab_size,
+                clip_grad_norm=clip_grad_norm,
+                scaler=scaler,
+                accum_steps=accum_steps,
+                max_steps=args.max_steps_per_epoch,
+            )
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            train_seconds = time.perf_counter() - train_start
+            total_train_seconds += train_seconds
 
-        dev_loss = evaluate_dev_loss(model, dev_loader, criterion, device, vocab_size, use_amp=(scaler is not None))
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
 
-        # Generate predictions on dev for validation BLEU
-        dev_hyps, _ = generate_translations(
-            model=model,
-            dataloader=dev_loader,
-            tokenizer=tokenizer,
-            device=device,
-            max_len=max_decode_len,
-            decoding=decoding_strategy,
-            beam_size=beam_size,
-            alpha=length_penalty,
-        )
-        dev_bleu = bleu_scorer.corpus_score(dev_hyps, [dev_references]).score
+            dev_loss = evaluate_dev_loss(model, dev_loader, criterion, device, vocab_size, use_amp=(scaler is not None))
 
-        epoch_duration = time.perf_counter() - epoch_start
-        current_lr = float(scheduler.rate())
-        history.append(
-            {
-                "epoch": epoch,
-                "train_loss": round(float(train_loss), 6),
-                "dev_loss": round(float(dev_loss), 6),
-                "dev_bleu": round(float(dev_bleu), 4),
-                "learning_rate": round(current_lr, 8),
-                "scheduler_step": int(scheduler.step_num),
-                "train_seconds": round(float(train_seconds), 3),
-                "steps": int(steps),
-            }
-        )
-        write_json(run_history_path, history)
-        write_json(latest_history_path, history)
+            # Generate predictions on dev for validation BLEU
+            dev_hyps, _ = generate_translations(
+                model=model,
+                dataloader=dev_loader,
+                tokenizer=tokenizer,
+                device=device,
+                max_len=max_decode_len,
+                decoding=decoding_strategy,
+                beam_size=beam_size,
+                alpha=length_penalty,
+            )
+            dev_bleu = bleu_scorer.corpus_score(dev_hyps, [dev_references]).score
 
-        # Ghi nhận chỉ số vào TensorBoard
-        writer.add_scalar("Loss/Train", train_loss, epoch)
-        writer.add_scalar("Loss/Dev", dev_loss, epoch)
-        writer.add_scalar("Metric/Dev_BLEU", dev_bleu, epoch)
-        writer.add_scalar("Hyperparameters/Learning_Rate", current_lr, epoch)
-        writer.flush()
-
-        print(
-            f"Epoch {epoch:02d}/{max_epochs:02d} | "
-            f"Train Loss: {train_loss:.4f} | "
-            f"Dev Loss: {dev_loss:.4f} | "
-            f"Dev BLEU: {dev_bleu:.2f} | "
-            f"LR: {current_lr:.6f} | "
-            f"Train: {train_seconds:.1f}s (Tổng epoch: {epoch_duration:.1f}s)",
-            end="",
-            flush=True,
-        )
-
-        # Check for best dev BLEU
-        if dev_bleu > best_dev_bleu:
-            best_dev_bleu = dev_bleu
-            best_epoch = epoch
-            patience_counter = 0
-
-            # Save best checkpoint
-            torch.save(
+            epoch_duration = time.perf_counter() - epoch_start
+            current_lr = float(scheduler.rate())
+            history.append(
                 {
                     "epoch": epoch,
-                    "model_state_dict": model.state_dict(),
-                    "optimizer_state_dict": optimizer.state_dict(),
+                    "train_loss": round(float(train_loss), 6),
+                    "dev_loss": round(float(dev_loss), 6),
+                    "dev_bleu": round(float(dev_bleu), 4),
+                    "learning_rate": round(current_lr, 8),
+                    "scheduler_step": int(scheduler.step_num),
+                    "train_seconds": round(float(train_seconds), 3),
+                    "steps": int(steps),
+                }
+            )
+            improved = dev_bleu > best_dev_bleu
+            if improved:
+                best_dev_bleu = dev_bleu
+                best_epoch = epoch
+                patience_counter = 0
+                best = {
+                    "resumable": False,
+                    "epoch": epoch,
                     "dev_bleu": dev_bleu,
-                    "scheduler_step_num": scheduler.step_num,
+                    "model_state_dict": {k: v.detach().to("cpu", copy=True) for k, v in model.state_dict().items()},
                     "total_train_seconds": total_train_seconds,
-                    "history": history,
+                    "scheduler_step_num": scheduler.step_num,
+                    "history": list(history),
                     "config": config,
                     "seed": seed,
-                },
-                best_checkpoint_path,
+                }
+            else:
+                patience_counter += 1
+
+            save_checkpoint(last_checkpoint_path, {
+                "resume_version": 1, "settings": settings,
+                "epoch": epoch, "dev_bleu": dev_bleu,
+                "model_state_dict": model.state_dict(),
+                "optimizer_state_dict": optimizer.state_dict(),
+                "scheduler_step_num": scheduler.step_num,
+                "scaler_state_dict": scaler.state_dict() if scaler is not None else None,
+                "rng_state": capture_rng(),
+                "patience_counter": patience_counter,
+                "best": best, "total_train_seconds": total_train_seconds,
+                "history": history, "config": config, "seed": seed,
+            })
+            if improved:
+                save_checkpoint(best_checkpoint_path, best)
+                write_lines(dev_hyp_path, dev_hyps)
+            write_json(run_history_path, history)
+            write_json(latest_history_path, history)
+            _log_epoch(writer, history[-1])
+            writer.flush()
+
+            print(
+                f"Epoch {epoch:02d}/{max_epochs:02d} | "
+                f"Train Loss: {train_loss:.4f} | "
+                f"Dev Loss: {dev_loss:.4f} | "
+                f"Dev BLEU: {dev_bleu:.2f} | "
+                f"LR: {current_lr:.6f} | "
+                f"Train: {train_seconds:.1f}s (Tổng epoch: {epoch_duration:.1f}s)",
+                end="",
+                flush=True,
             )
 
-            # Save current dev hypotheses
-            write_lines(dev_hyp_path, dev_hyps)
-            print(" -> [Đã lưu checkpoint tốt nhất]", flush=True)
-        else:
-            patience_counter += 1
-            print(f" -> (Patience: {patience_counter}/{patience})", flush=True)
-            if patience_counter >= patience:
-                stop_reason = f"early stopping sau {patience} epoch liên tiếp không cải thiện BLEU dev"
-                print(f"\n[Early Stopping] Dev BLEU không cải thiện sau {patience} epoch liên tiếp.", flush=True)
-                break
+            if improved:
+                print(" -> [Đã lưu checkpoint tốt nhất]", flush=True)
+            else:
+                print(f" -> (Patience: {patience_counter}/{patience})", flush=True)
+                if patience_counter >= patience:
+                    stop_reason = f"early stopping sau {patience} epoch liên tiếp không cải thiện BLEU dev"
+                    print(f"\n[Early Stopping] Dev BLEU không cải thiện sau {patience} epoch liên tiếp.", flush=True)
+                    break
 
-        if device.type == "cuda":
-            torch.cuda.empty_cache()
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
 
-    writer.close()
     print(
         f"\n=== Huấn luyện hoàn tất ở epoch {last_epoch}/{max_epochs} ({stop_reason}). "
         f"Checkpoint tốt nhất ở epoch {best_epoch}, BLEU dev = {best_dev_bleu:.2f}. ===",
@@ -585,8 +667,7 @@ def main():
     print(f"Lịch sử huấn luyện đã lưu tại: {latest_history_path} (và {run_history_path})", flush=True)
 
     # Load best checkpoint for final dev evaluation only (không tự chấm tập test trong lúc train)
-    checkpoint = torch.load(best_checkpoint_path, map_location=device, weights_only=True)
-    model.load_state_dict(checkpoint["model_state_dict"])
+    model.load_state_dict(best["model_state_dict"])
     model.eval()
 
     print("\n--- Đang sinh bản dịch cuối cùng trên tập Dev ---")

@@ -26,6 +26,7 @@ from src.inference.predictor import translate_batch
 from src.models.seq2seq.model import Seq2Seq
 from src.samplers import BucketBatchSampler
 from src.tokenizer import PAD
+from src.training_state import capture_rng as _capture_rng, restore_rng as _restore_rng, save_checkpoint
 
 
 LOG_TAGS = {
@@ -290,35 +291,6 @@ def evaluate_dev(model, loader, tokenizer, references, expected_ids, criterion,
     finally:
         for module, mode in modes:
             module.training = mode
-
-
-def _capture_rng():
-    """Lưu RNG bằng tensor và kiểu cơ bản để torch.load(weights_only=True) đọc được."""
-    state = np.random.get_state()
-    return {"python": random.getstate(), "torch": torch.get_rng_state(),
-            "numpy": {"name": state[0], "keys": state[1].tolist(), "position": state[2],
-                      "has_gauss": state[3], "cached_gaussian": state[4]},
-            "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else []}
-
-
-def _restore_rng(state):
-    random.setstate(state["python"])
-    np_state = state["numpy"]
-    np.random.set_state((np_state["name"], np.array(np_state["keys"], dtype=np.uint32),
-                         np_state["position"], np_state["has_gauss"], np_state["cached_gaussian"]))
-    torch.set_rng_state(state["torch"].cpu())
-    if state["cuda"]:
-        if not torch.cuda.is_available() or len(state["cuda"]) != torch.cuda.device_count():
-            raise ValueError("Số thiết bị CUDA không khớp trạng thái RNG đã lưu")
-        torch.cuda.set_rng_state_all([value.cpu() for value in state["cuda"]])
-
-
-def save_checkpoint(path, checkpoint):
-    """Ghi file tạm rồi thay thế, giữ checkpoint trước nếu ghi chưa hoàn tất."""
-    path = Path(path)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    torch.save(checkpoint, temporary)
-    temporary.replace(path)
 
 
 def _log_epoch(writer, row):

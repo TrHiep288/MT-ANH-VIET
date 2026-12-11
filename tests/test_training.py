@@ -13,6 +13,7 @@ from torch.utils.data import DataLoader
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
 from scripts import train_seq2seq as training
+from src import train_transformer
 from src.data import ROOT, read_json, sha256, write_json, write_lines
 from src.dataset import collate_batch
 from src.inference.predictor import Seq2SeqPredictor
@@ -68,6 +69,105 @@ def run_args(prepared, output, logs):
 
 def load_last(output):
     return torch.load(output / "last.pt", map_location="cpu", weights_only=True)
+
+
+@pytest.fixture
+def transformer_args(prepared_training, tmp_path):
+    data, _, _ = prepared_training
+    config_path = tmp_path / "transformer.json"
+    config = read_json(ROOT / "configs/transformer.json")
+    # Với chuỗi tối đa 2 token, BLEU-4 luôn bằng 0, nên các epoch sau hòa điểm.
+    config.update(d_model=8, nhead=2, dim_feedforward=16, num_encoder_layers=1,
+                  num_decoder_layers=1, dropout=0.2, batch_size=2, warmup_steps=2,
+                  max_len=2, patience=2)
+    write_json(config_path, config)
+
+    def args(folder, epochs):
+        return ["--config", str(config_path), "--data-dir", str(data), "--device", "cpu",
+                "--checkpoint-dir", str(folder), "--results-dir", str(folder),
+                "--epochs", str(epochs)]
+    return args
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param(
+    "cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+)])
+def test_transformer_resume_matches_continuous_and_restores_best(transformer_args, tmp_path, device):
+    full, partial = tmp_path / "full", tmp_path / "partial"
+    def args(folder, epochs):
+        return transformer_args(folder, epochs) + ["--device", device]
+
+    train_transformer.main(args(full, 5))
+    train_transformer.main(args(partial, 2))
+    # Mô phỏng gián đoạn giữa lần ghi last và các tệp phụ.
+    (partial / "transformer-42.pt").unlink()
+    (partial / "history.json").write_text("incomplete", encoding="utf-8")
+    train_transformer.main(args(partial, 5) + ["--resume"])
+
+    def load(folder):
+        return torch.load(folder / "transformer-42.last.pt", map_location="cpu", weights_only=True)
+
+    expected, actual = load(full), load(partial)
+    assert actual["epoch"] == expected["epoch"] == 3
+    assert actual["patience_counter"] == 2
+    assert actual["scheduler_step_num"] == expected["scheduler_step_num"] == 3
+    assert actual["scaler_state_dict"] == expected["scaler_state_dict"]
+    assert actual["optimizer_state_dict"]["param_groups"] == expected["optimizer_state_dict"]["param_groups"]
+    for name, tensor in expected["model_state_dict"].items():
+        assert torch.equal(tensor, actual["model_state_dict"][name])
+    best = torch.load(partial / "transformer-42.pt", map_location="cpu", weights_only=True)
+    assert best["epoch"] == 1
+    assert [r["epoch"] for r in read_json(partial / "history.json")] == [1, 2, 3]
+    log = EventAccumulator(str(partial / "tensorboard/transformer-42")).Reload()
+    assert [event.step for event in log.Scalars("Metric/Dev_BLEU")] == [1, 2, 3]
+    with pytest.raises(ValueError, match="dừng sớm"):
+        train_transformer.main(args(partial, 6) + ["--resume"])
+
+
+def test_transformer_resume_rejects_missing_or_mismatched_state(transformer_args, tmp_path):
+    folder = tmp_path / "checkpoint"
+    resume = transformer_args(folder, 3) + ["--resume"]
+    with pytest.raises(FileNotFoundError, match="--resume"):
+        train_transformer.main(resume)
+    train_transformer.main(transformer_args(folder, 1))
+    path = folder / "transformer-42.last.pt"
+    before = sha256(path)
+    with pytest.raises(ValueError, match="khớp"):
+        train_transformer.main(resume + ["--batch-size", "1"])
+    assert sha256(path) == before
+    path.unlink()
+    with pytest.raises(FileNotFoundError, match="last.pt"):
+        train_transformer.main(resume)
+
+
+def test_transformer_legacy_best_resume(transformer_args, tmp_path):
+    folder = tmp_path / "legacy"
+    train_transformer.main(transformer_args(folder, 1))
+    path = folder / "transformer-42.last.pt"
+    legacy = torch.load(path, map_location="cpu", weights_only=True)
+    for key in ("resume_version", "settings", "scaler_state_dict", "rng_state",
+                "patience_counter", "best", "history"):
+        del legacy[key]
+    torch.save(legacy, folder / "transformer-42.pt")
+    path.unlink()
+    with pytest.warns(RuntimeWarning, match="Checkpoint cũ"):
+        train_transformer.main(transformer_args(folder, 2) + ["--resume"])
+    assert torch.load(path, map_location="cpu", weights_only=True)["epoch"] == 2
+
+
+def test_failed_checkpoint_write_preserves_previous_epoch(tmp_path, monkeypatch):
+    path = tmp_path / "transformer-42.last.pt"
+    train_transformer.save_checkpoint(path, {"epoch": 1})
+
+    def interrupt_write(state, stream):
+        stream.write(b"partial")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(torch, "save", interrupt_write)
+    with pytest.raises(OSError, match="disk full"):
+        train_transformer.save_checkpoint(path, {"epoch": 2})
+    assert torch.load(path, weights_only=True)["epoch"] == 1
+    assert not list(tmp_path.glob("*.tmp"))
 
 
 def test_cli_defaults_to_full_training_and_rejects_silent_subset():

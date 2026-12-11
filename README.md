@@ -65,6 +65,19 @@ python src/train_transformer.py --resume --seed 42 --epochs 50 --device cuda --c
 
 Script theo dõi BLEU dev và dừng khi điểm này không cải thiện trong 4 epoch liên tiếp, hoặc khi đạt giới hạn 50 epoch. Lượt chạy tiếp seed 42 đã dừng sớm ở epoch 25 và chọn checkpoint epoch 21 với **25,10 BLEU dev**.
 
+**Tiếp tục sau khi bị ngắt.** Với lượt train mới, thư mục checkpoint có hai file cho mỗi seed.
+
+| File | Mục đích |
+|---|---|
+| `transformer-42.pt` | Trọng số có BLEU dev cao nhất, dùng cho demo và đánh giá. |
+| `transformer-42.last.pt` | Trạng thái cuối epoch gần nhất đã hoàn thành, dùng cho `--resume`. |
+
+Nếu bị ngắt, dùng lại thư mục của lượt đang chạy và lặp lại **chỉ lệnh Python có `--resume`** ở trên. Trong cửa sổ PowerShell mới, đặt `$run` bằng đường dẫn thư mục cũ. Nếu lần ngắt xảy ra giữa epoch 17 thì script bắt đầu lại epoch 17 từ trạng thái cuối epoch 16. `--epochs` là tổng số epoch tối đa, tính cả các epoch đã chạy.
+
+File `.last.pt` lưu trọng số hiện tại, Adam, bước learning rate, AMP, trạng thái ngẫu nhiên, lịch sử, bộ đếm dừng sớm và bản tốt nhất. Script kiểm tra seed, cấu hình, dữ liệu, tokenizer và thiết bị khi chạy tiếp. Nếu thiếu checkpoint, script báo lỗi. Để bắt đầu một lượt khác, chọn thư mục checkpoint mới.
+
+Các checkpoint cũ của epoch 12 và 21 được lưu trước khi có `.last.pt`. Khi chỉ có bản cũ, script cảnh báo và chạy tiếp từ epoch ghi trong file. Do thiếu trạng thái ngẫu nhiên và AMP, kết quả có thể khác lượt train liên tục.
+
 Để chạy lại bảng đối chiếu chính và beam sweep trên dev, chuẩn bị [hai checkpoint chính](#bàn-giao-dữ-liệu--checkpoint-seed-42) rồi chạy:
 
 ```bash
