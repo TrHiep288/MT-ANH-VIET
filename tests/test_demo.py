@@ -197,6 +197,17 @@ def test_unified_demo_builds_handles_missing_and_compares(transformer_bundle):
         == "She said , &quot; Don &apos;t go ! &quot; ( 2,000 miles &amp; more ) &#91; now &#93; ?"
     )
     assert (
+        _normalize_source_for_model("It costs $13 billion.")
+        == "It costs $ 13 billion ."
+    )
+    html_badges = [
+        getattr(c, "value", "")
+        for c in blocks.blocks.values()
+        if isinstance(getattr(c, "value", None), str)
+    ]
+    assert any("21,26 / 23,05 BLEU" in v for v in html_badges)
+    assert any("27,89 / 28,49 BLEU" in v for v in html_badges)
+    assert (
         _format_translation_for_display("Anh ấy nói : &quot; Đừng lo lắng ! &quot;")
         == 'Anh ấy nói: "Đừng lo lắng!"'
     )

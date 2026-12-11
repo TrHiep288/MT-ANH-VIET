@@ -117,7 +117,7 @@ def _normalize_source_for_model(text: str) -> str:
         lambda m: f" {m.group(1) or m.group(2)} ",
         text,
     )
-    text = re.sub(r"([!?;:()])", r" \1 ", text)
+    text = re.sub(r"([!?;:()$])", r" \1 ", text)
     text = re.sub(r"\s*--\s*", " -- ", text)
     text = text.replace("&", " &amp; ")
     text = text.replace("[", " &#91; ").replace("]", " &#93; ")
@@ -361,14 +361,14 @@ def build_demo(
         with gr.Row(equal_height=True, elem_classes="mt-compare-grid"):
             seq_translation, seq_plot, seq_status = _build_model_column(
                 "Seq2seq BiLSTM + Bahdanau (10,81M)",
-                "Test: 21,29 / 23,00 BLEU",
+                "Test: 21,26 / 23,05 BLEU",
                 "",
                 "mt-seq-translation",
                 "mt-seq-attention",
             )
             tr_translation, tr_plot, tr_status = _build_model_column(
                 "Transformer thu gọn (9,82M)",
-                "Test: 27,30 / 27,96 BLEU",
+                "Test: 27,89 / 28,49 BLEU",
                 "mt-header-transformer",
                 "mt-tr-translation",
                 "mt-tr-attention",
