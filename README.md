@@ -121,20 +121,22 @@ Bảng ablation lịch sử trên Tesla T4 dùng mốc Transformer chuẩn epoch
 
 Xem [bảng tổng kết](results/summary.md), [phân tích lỗi](reports/error_analysis.md), [lịch sử train](reports/transformer_seed42/history.json) và [bản ghi dừng sớm](reports/transformer_seed42/training_outcome.json).
 
-### Mô hình tham chiếu pretrained: EnViT5-base + LoRA (Seed 42, Tesla T4, FP32)
+### Mô hình tham chiếu pretrained: EnViT5-base + LoRA (Seed 42, FP32)
 
-Nhánh mở rộng fine-tune `VietAI/envit5-base` (`50.100` tokens SentencePiece, `max_train_len=128`, `max_new_tokens=150`) bằng LoRA (`r=16`, `lora_alpha=32`, `target_modules=["q", "v"]`, `1.769.472 / 276.872.448` tham số huấn luyện — `0,64%`) trong `3` epoch (`110,75` phút trên Kaggle `Tesla T4`, `FP32`, batch hiệu dụng `32`) trên đúng cùng bộ dữ liệu IWSLT'15 sạch và reference SHA-256 của nhóm:
+Nhánh mở rộng fine-tune `VietAI/envit5-base` (`50.100` tokens SentencePiece, `max_train_len=128`, `max_new_tokens=150`) bằng LoRA (`r=16`, `lora_alpha=32`, `target_modules=["q", "v"]`, `1.769.472 / 276.872.448` tham số huấn luyện — `0,64%`) trong `3` epoch (`110,75` phút trên Kaggle `Tesla T4`, `FP32`, batch hiệu dụng `32`) trên đúng cùng bộ dữ liệu IWSLT'15 sạch và reference SHA-256 của nhóm, đồng thời đo lại tốc độ inference ở chuẩn `FP32`, `batch_size=32` (kèm CUDA warm-up) trên `RTX 4050 Laptop`:
 
-| Mô hình | Giải mã (khóa Dev) | Dev BLEU | Test BLEU | Tốc độ test (câu/giây) | Tham số (tổng / train) |
+| Mô hình | Giải mã (khóa Dev) | Dev BLEU | Test BLEU | Tốc độ test RTX 4050 / T4 (câu/giây) | Tham số (tổng / train) |
 |---|---|---:|---:|---:|---:|
-| EnViT5-base + LoRA (`epoch 3`) | Beam6 | 28,14 | 31,86 | 6,77 (`Tesla T4`) | 276.872.448 / 1.769.472 |
+| EnViT5-base + LoRA (`epoch 3`) | Beam6 | 28,14 | 31,86 | **1,48** (`RTX 4050`, `bs=32`) / 6,77 (`Tesla T4`) | 276.872.448 / 1.769.472 |
 
-- **BLEU dev (Greedy / Beam2 / Beam4 / Beam6):** `26,81 / 27,46 / 27,95 / 28,14` (tốc độ dev: `18,94 / 15,03 / 11,49 / 8,16` câu/giây trên `Tesla T4`; `freeze` khóa `beam6`).
+- **BLEU dev (Greedy / Beam2 / Beam4 / Beam6):** `26,81 / 27,46 / 27,95 / 28,14` (`freeze` khóa `beam6`).
+  - **Tốc độ dev (`RTX 4050 Laptop`, `FP32`, `batch_size=32`):** `3,15 / 3,37 / 2,31 / 1,57` câu/giây.
+  - **Tốc độ dev (`Tesla T4 Kaggle`, `FP32`, `batch_size=32`):** `18,94 / 15,03 / 11,49 / 8,16` câu/giây.
 - **BLEU test theo độ dài câu nguồn (`test.en`):** `<=15` từ (`540` câu) **`32,02`**, `16–30` từ (`475` câu) **`31,97`**, `>30` từ (`253` câu) **`31,70`**.
-- **Lưu ý đối chiếu phần cứng:** Số `31,86 BLEU` chấm qua `src.evaluate` trên cùng `data/references/test.vi`; cột tốc độ đo trên `Tesla T4` nên tách riêng với bảng `RTX 4050 Laptop` ở trên.
-- **Tái lập nhánh mở rộng:** Thực hiện độc lập qua [notebook thực nghiệm](reports/envit5_seed42/envi-t5.ipynb) trên GPU Kaggle với môi trường tách riêng khỏi `requirements.txt` (`transformers>=4.55,<5`, `peft>=0.14,<0.18`, `accelerate`, `sentencepiece`, `datasets`).
+- **Đối chiếu phần cứng công bằng:** Trên cùng `RTX 4050 Laptop` (`FP32`, `batch_size=32`), EnViT5 (`276,87M` tham số) đạt `31,86 BLEU` (`+3,37` so với Transformer `28,49` và `+8,81` so với Seq2Seq `23,05`), nhưng tốc độ suy luận Beam6 chỉ đạt **`1,48` câu/giây** — chậm hơn nhiều so với Transformer (`30,44` câu/giây) và Seq2Seq (`72,90` câu/giây) do mô hình pretrained lớn hơn ~26–28× và áp lực bộ nhớ trên GPU 6GB VRAM.
+- **Tái lập nhánh mở rộng:** Thực hiện độc lập qua [notebook thực nghiệm](reports/envit5_seed42/envi-t5.ipynb) với môi trường tách riêng khỏi `requirements.txt` (`transformers>=4.55,<5`, `peft>=0.14,<0.18`, `accelerate`, `sentencepiece`, `datasets`).
 
-Xem [thư mục kết quả EnViT5](reports/envit5_seed42/), [notebook thực nghiệm](reports/envit5_seed42/envi-t5.ipynb), [cấu hình LoRA](reports/envit5_seed42/envit5_lora.json), [lịch sử train](reports/envit5_seed42/history.json), [bản ghi khóa dev](reports/envit5_seed42/selection.json) và [kết quả test](reports/envit5_seed42/envit5_lora-42.beam6.test.score.json).
+Xem [thư mục kết quả EnViT5](reports/envit5_seed42/), [kết quả đo RTX 4050](reports/envit5_seed42/rtx4050/), [notebook thực nghiệm](reports/envit5_seed42/envi-t5.ipynb), [cấu hình LoRA](reports/envit5_seed42/envit5_lora.json), [lịch sử train](reports/envit5_seed42/history.json), [bản ghi khóa dev (RTX 4050)](reports/envit5_seed42/rtx4050/selection.json) và [kết quả test (RTX 4050)](reports/envit5_seed42/rtx4050/envit5_lora-42.beam6.test.score.json).
 
 ## Minh họa Demo chung & Phân tích
 - **Chạy Demo web so sánh song song Seq2seq và Transformer (Seed 42):**

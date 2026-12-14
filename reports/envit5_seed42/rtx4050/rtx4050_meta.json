@@ -1,0 +1,18 @@
+{
+  "device": "NVIDIA GeForce RTX 4050 Laptop GPU",
+  "precision": "torch.float32",
+  "batch_size_used": {
+    "dev_greedy": 32,
+    "dev_beam2": 32,
+    "dev_beam4": 32,
+    "dev_beam6": 32,
+    "test_beam6": 32
+  },
+  "cuda_warmup": true,
+  "versions": {
+    "torch": "2.15.0+cu132",
+    "transformers": "4.57.6",
+    "peft": "0.17.1"
+  },
+  "adapter_sha256": "509d0dd1f8d3c67cb565c92e79bff55088490715d1e8d912e0b12d5a3f0cbb02"
+}
