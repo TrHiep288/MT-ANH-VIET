@@ -1,0 +1,23 @@
+{
+  "base_model": "VietAI/envit5-base",
+  "peft": "lora",
+  "r": 16,
+  "lora_alpha": 32,
+  "lora_dropout": 0.05,
+  "target_modules": [
+    "q",
+    "v"
+  ],
+  "max_train_len": 128,
+  "max_new_tokens": 150,
+  "epochs": 3,
+  "batch_size": 16,
+  "gradient_accumulation_steps": 2,
+  "effective_batch_size": 32,
+  "learning_rate": 0.0003,
+  "label_smoothing_factor": 0.1,
+  "precision": "fp32",
+  "seed": 42,
+  "total_parameters": 276872448,
+  "trainable_parameters": 1769472
+}

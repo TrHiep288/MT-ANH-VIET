@@ -1,0 +1,19 @@
+[1] EN : When I was little , I thought my country was the best on the planet , and I grew up singing a song called &quot; Nothing To Envy . &quot;
+    REF: Khi tôi còn nhỏ , Tôi nghĩ rằng BắcTriều Tiên là đất nước tốt nhất trên thế giới và tôi thường hát bài &quot; Chúng ta chẳng có gì phải ghen tị . &quot;
+    ENV: Khi tôi còn nhỏ , tôi nghĩ đất nước của mình là tốt nhất thế giới , và tôi lớn lên hát một bài hát gọi là &quot; Nothing To Envy &quot;
+
+[11] EN : This was the first time I heard that people in my country were suffering .
+    REF: Vì đó là lần đầu tiên tôi biết rằng đồng bào của tôi đang phải chịu đựng như vậy .
+    ENV: Đây là lần đầu tiên tôi nghe nói rằng mọi người ở đất nước tôi đang khốn khổ .
+
+[51] EN : I even went through an identity crisis .
+    REF: Tôi đã trải qua một cuộc khủng hoảng về nguồn gốc của mình .
+    ENV: Tôi thậm chí còn trải qua một cuộc khủng hoảng nhận thức .
+
+[141] EN : It also has disadvantages , of course , and the disadvantage of this road is that raveling can occur .
+    REF: Đương nhiên vẫn còn nhiều bất tiện , và điều bất tiện của loại đường này là tình trạng nứt nẻ , bong tróc có thể xảy ra .
+    ENV: Nó cũng có những nhược điểm , tất nhiên , và nhược điểm của con đường này là sự cuồng nhiệt có thể xảy ra .
+
+[319] EN : The reason is that they &apos;re getting poisoned , and the reason that they &apos;re getting poisoned is because there &apos;s human-wildlife conflicts . The pastoral communities are using this poison to target predators , and in return , the vultures are falling victim to this .
+    REF: Lí do là chúng đang bị đầu độc , chúng bị đầu độc vì có những sự tranh giành giữa con người-và thế giới hoang dã . Những cộng đồng mục đồng đang sử dụng chất độc này để nhằm vào các con vật săn mồi nhưng thay vì vậy , những con kền kền lại là nạn nhân cho này .
+    ENV: Lý do là chúng bị nhiễm độc , và lý do tại sao chúng bị nhiễm độc là bởi vì có những xung đột giữa con người và động vật hoang dã . Các cộng đồng tâm linh đang sử dụng chất độc này để nhắm tới các loài động vật hoang dã , và sau đó , các loài chim đang rơi vào bẫy .

@@ -6,7 +6,7 @@ Bài tập lớn môn Học sâu – Đề tài 8.
 | Họ tên | MSSV | Phụ trách | Tài liệu bàn giao |
 |---|---|---|---|
 | Văn Đức Hiếu | 24022331 | Dữ liệu, Shared BPE tokenizer, pipeline đánh giá (`src.evaluate`) | [docs/data-and-evaluation.md](docs/data-and-evaluation.md) |
-| Lương Quang Hoàng | 24022337 | Seq2seq BiLSTM + Bahdanau Attention, Beam Search, huấn luyện & phân tích | [reports/seq2seq_b16_seed42/](reports/seq2seq_b16_seed42/) |
+| Lương Quang Hoàng | 24022337 | Seq2seq BiLSTM + Bahdanau Attention, Beam Search, Demo UI và mở rộng EnViT5 + LoRA | [reports/seq2seq_b16_seed42/](reports/seq2seq_b16_seed42/), [reports/envit5_seed42/](reports/envit5_seed42/) |
 | Ngô Trọng Hiệp | 24022325 | Transformer thu gọn, Beam Search, Ablation & phân tích đối chiếu | [docs/transformer-handover.md](docs/transformer-handover.md) |
 
 ## Bài toán & Dữ liệu
@@ -121,6 +121,21 @@ Bảng ablation lịch sử trên Tesla T4 dùng mốc Transformer chuẩn epoch
 
 Xem [bảng tổng kết](results/summary.md), [phân tích lỗi](reports/error_analysis.md), [lịch sử train](reports/transformer_seed42/history.json) và [bản ghi dừng sớm](reports/transformer_seed42/training_outcome.json).
 
+### Mô hình tham chiếu pretrained: EnViT5-base + LoRA (Seed 42, Tesla T4, FP32)
+
+Nhánh mở rộng fine-tune `VietAI/envit5-base` (`50.100` tokens SentencePiece, `max_train_len=128`, `max_new_tokens=150`) bằng LoRA (`r=16`, `lora_alpha=32`, `target_modules=["q", "v"]`, `1.769.472 / 276.872.448` tham số huấn luyện — `0,64%`) trong `3` epoch (`110,75` phút trên Kaggle `Tesla T4`, `FP32`, batch hiệu dụng `32`) trên đúng cùng bộ dữ liệu IWSLT'15 sạch và reference SHA-256 của nhóm:
+
+| Mô hình | Giải mã (khóa Dev) | Dev BLEU | Test BLEU | Tốc độ test (câu/giây) | Tham số (tổng / train) |
+|---|---|---:|---:|---:|---:|
+| EnViT5-base + LoRA (`epoch 3`) | Beam6 | 28,14 | 31,86 | 6,77 (`Tesla T4`) | 276.872.448 / 1.769.472 |
+
+- **BLEU dev (Greedy / Beam2 / Beam4 / Beam6):** `26,81 / 27,46 / 27,95 / 28,14` (tốc độ dev: `18,94 / 15,03 / 11,49 / 8,16` câu/giây trên `Tesla T4`; `freeze` khóa `beam6`).
+- **BLEU test theo độ dài câu nguồn (`test.en`):** `<=15` từ (`540` câu) **`32,02`**, `16–30` từ (`475` câu) **`31,97`**, `>30` từ (`253` câu) **`31,70`**.
+- **Lưu ý đối chiếu phần cứng:** Số `31,86 BLEU` chấm qua `src.evaluate` trên cùng `data/references/test.vi`; cột tốc độ đo trên `Tesla T4` nên tách riêng với bảng `RTX 4050 Laptop` ở trên.
+- **Tái lập nhánh mở rộng:** Thực hiện độc lập qua [notebook thực nghiệm](reports/envit5_seed42/envi-t5.ipynb) trên GPU Kaggle với môi trường tách riêng khỏi `requirements.txt` (`transformers>=4.55,<5`, `peft>=0.14,<0.18`, `accelerate`, `sentencepiece`, `datasets`).
+
+Xem [thư mục kết quả EnViT5](reports/envit5_seed42/), [notebook thực nghiệm](reports/envit5_seed42/envi-t5.ipynb), [cấu hình LoRA](reports/envit5_seed42/envit5_lora.json), [lịch sử train](reports/envit5_seed42/history.json), [bản ghi khóa dev](reports/envit5_seed42/selection.json) và [kết quả test](reports/envit5_seed42/envit5_lora-42.beam6.test.score.json).
+
 ## Minh họa Demo chung & Phân tích
 - **Chạy Demo web so sánh song song Seq2seq và Transformer (Seed 42):**
 
@@ -139,14 +154,15 @@ python scripts/plot_week5_figures.py --verify-predictions
 ```
 
 ## Bàn giao dữ liệu & checkpoint (Seed 42)
-`data/`, `runs/`, `checkpoints/`, và các tệp `.pt` không đưa trực tiếp vào kho Git theo quy định kích thước tệp. Để chạy Web Demo và tái lập đánh giá Seed 42 sau khi `git clone`:
+`data/`, `runs/`, `checkpoints/`, các tệp `.pt` và `.safetensors` không đưa trực tiếp vào kho Git theo quy định kích thước tệp. Để chạy Web Demo và tái lập đánh giá Seed 42 sau khi `git clone`:
 
 1. Chuẩn bị dữ liệu và BPE: chạy 3 lệnh `download_data.py` → `prepare_data.py` → `train_bpe.py` ở mục cài đặt phía trên.
 2. Đặt các checkpoint chính dùng cho demo và đánh giá.
-   - `runs/seq2seq_b16_seed42/best.pt` — Seq2seq epoch 14.
+   - `runs/seq2seq_b16_seed42/best.pt` — Seq2seq epoch 14. SHA-256 `c29ea0d61fc9b8683bf19e785fffa5e47d5c3ed75e44f8a4e8cf87a86269166d`.
    - `checkpoints/transformer-42.pt` — Transformer epoch 21. SHA-256 `1ed75c5bed408bf63a35eeedf05a739b5f587d63d4e76896dcd7249d4a7f2629`.
+   - LoRA Adapter `EnViT5-base` (`envit5_best_adapter_for_drive.zip`, không đưa `.safetensors` lên Git) — `adapter_model.safetensors` SHA-256 `509d0dd1f8d3c67cb565c92e79bff55088490715d1e8d912e0b12d5a3f0cbb02`.
 
-   Tải Transformer từ thư mục [Transformer epoch 21 trên Drive](https://drive.google.com/drive/folders/1HuBCpLtNIDevJCZTtG8nKmY_RVQ8tMyD), rồi đối chiếu SHA-256 ở trên. File cùng tên ở cấp `MT-ANH-VIET/checkpoints` trên Drive là bản epoch 12. Khi cần chạy tiếp từ bản đó, lưu vào `checkpoints/transformer-epoch12-42.pt`. Checkpoint Seq2seq và các bản ablation nằm trong [Drive của nhóm](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9). Xem [lệnh tái lập ablation](docs/transformer-handover.md#tái-lập-ablation-transformer-seed-42) để dùng đúng checkpoint và cấu hình.
+   Tải Transformer từ thư mục [Transformer epoch 21 trên Drive](https://drive.google.com/drive/folders/1HuBCpLtNIDevJCZTtG8nKmY_RVQ8tMyD), rồi đối chiếu SHA-256 ở trên. File cùng tên ở cấp `MT-ANH-VIET/checkpoints` trên Drive là bản epoch 12. Khi cần chạy tiếp từ bản đó, lưu vào `checkpoints/transformer-epoch12-42.pt`. Checkpoint Seq2seq, các bản ablation và gói adapter `envit5_best_adapter_for_drive.zip` nằm trong [Drive của nhóm](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9). Xem [lệnh tái lập ablation](docs/transformer-handover.md#tái-lập-ablation-transformer-seed-42) để dùng đúng checkpoint và cấu hình.
 
 3. Chạy kiểm tra và khởi động giao diện demo:
 
@@ -155,7 +171,7 @@ python -m pytest -q
 python demo/app.py
 ```
 
-Các bản ghi đánh giá và predictions nhẹ trong `reports/seq2seq_b16_seed42/`, `reports/transformer_seed42/` và `results/` được lưu trên Git để đối chiếu SHA-256 mà không đưa trọng số lớn vào repository.
+Các bản ghi đánh giá và predictions nhẹ trong `reports/seq2seq_b16_seed42/`, `reports/transformer_seed42/`, `reports/envit5_seed42/` và `results/` được lưu trên Git để đối chiếu SHA-256 mà không đưa trọng số lớn vào repository.
 
 ## Cấu trúc thư mục
 - `src/`: dữ liệu, tokenizer, batch, `samplers.py`, `evaluate.py`, mô hình Transformer (`src/models/transformer/`) và Seq2seq (`src/models/seq2seq/`, `src/inference/`, `src/analysis/`).
@@ -163,6 +179,6 @@ Các bản ghi đánh giá và predictions nhẹ trong `reports/seq2seq_b16_seed
 - `demo/`: giao diện demo web Gradio hợp nhất (`demo/app.py`) so sánh song song Seq2seq và Transformer (Seed 42).
 - `configs/`: nguồn dữ liệu/checksum, cấu hình Seq2seq (`seq2seq*.json`) và Transformer (`transformer*.json`).
 - `docs/`: tài liệu bàn giao kỹ thuật (`data-and-evaluation.md`, `transformer-handover.md`).
-- `reports/`: thống kê dữ liệu/BPE, bản ghi khóa test Seed 42 (`seq2seq_b16_seed42/`, `transformer_seed42/`), phân tích lỗi và biểu đồ.
+- `reports/`: thống kê dữ liệu/BPE, bản ghi khóa test Seed 42 (`seq2seq_b16_seed42/`, `transformer_seed42/`, `envit5_seed42/`), phân tích lỗi và biểu đồ.
 - `results/`: bảng tổng hợp (`summary.md`, `runs.csv`), các tệp dự đoán Seed 42 và log TensorBoard.
 - `tests/`: kiểm thử bằng fixture nhỏ. CI chạy trên CPU và dùng dữ liệu mẫu.
