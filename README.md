@@ -162,9 +162,10 @@ python scripts/plot_week5_figures.py --verify-predictions
 2. Đặt các checkpoint chính dùng cho demo và đánh giá (tải từ [Drive của nhóm](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9), sau đó đối chiếu SHA-256):
    - `runs/seq2seq_b16_seed42/best.pt` — Seq2seq epoch 14. SHA-256 `c29ea0d61fc9b8683bf19e785fffa5e47d5c3ed75e44f8a4e8cf87a86269166d`.
    - `checkpoints/transformer-42.pt` — Transformer epoch 21 (nằm tại `checkpoints/transformer-42.pt` trên Drive). SHA-256 `1ed75c5bed408bf63a35eeedf05a739b5f587d63d4e76896dcd7249d4a7f2629`.
+   - `checkpoints/transformer-epoch12-42.pt` — Transformer epoch 12 (nằm tại `checkpoints/transformer-epoch12-42.pt` trên Drive, dùng khi cần chạy `--resume`). SHA-256 `e1d851e0193dd11f72202b0b1620e2a853383c9e6a791be1568d924d9a49d776`.
    - LoRA Adapter `EnViT5-base` (`envit5_best_adapter_for_drive.zip`, không đưa `.safetensors` lên Git) — `adapter_model.safetensors` SHA-256 `509d0dd1f8d3c67cb565c92e79bff55088490715d1e8d912e0b12d5a3f0cbb02`.
 
-   Các checkpoint ablation (`transformer_h2-42.pt`, `transformer_no_warmup-42.pt` và thư mục `warmup_control_seed42/`) cũng nằm trong thư mục `checkpoints/` trên [Drive của nhóm](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9). Xem [lệnh tái lập ablation](docs/transformer-handover.md#tái-lập-ablation-transformer-seed-42) để dùng đúng checkpoint và cấu hình. (Nếu muốn chạy tiếp `--resume` từ epoch 12, tạo bản epoch 12 bằng lệnh ở mục huấn luyện Transformer phía trên.)
+   Các checkpoint ablation (`transformer_h2-42.pt`, `transformer_no_warmup-42.pt`, `warmup_control_seed42/`) và seed phụ (`transformer-123.pt`, `transformer-999.pt`) cũng nằm trong thư mục `checkpoints/` trên [Drive của nhóm](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9). Xem [lệnh tái lập ablation](docs/transformer-handover.md#tái-lập-ablation-transformer-seed-42) để dùng đúng checkpoint và cấu hình.
 
 3. Chạy kiểm tra và khởi động giao diện demo:
 
