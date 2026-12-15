@@ -1,0 +1,29 @@
+[
+  {
+    "tokenizer": "BPE (Beam4)",
+    "hyp_unk_tokens": 0,
+    "hyp_unk_sents": 0,
+    "hyp_unk_rate_pct": 0.0,
+    "bleu_<15": 29.87,
+    "bleu_15-30": 28.34,
+    "bleu_>30": 28.16
+  },
+  {
+    "tokenizer": "SentencePiece (Beam4)",
+    "hyp_unk_tokens": 0,
+    "hyp_unk_sents": 0,
+    "hyp_unk_rate_pct": 0.0,
+    "bleu_<15": 30.58,
+    "bleu_15-30": 28.95,
+    "bleu_>30": 28.41
+  },
+  {
+    "tokenizer": "Word-level (Beam4)",
+    "hyp_unk_tokens": 1021,
+    "hyp_unk_sents": 528,
+    "hyp_unk_rate_pct": 3.1847,
+    "bleu_<15": 27.02,
+    "bleu_15-30": 26.49,
+    "bleu_>30": 25.92
+  }
+]

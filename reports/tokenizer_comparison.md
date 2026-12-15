@@ -22,7 +22,15 @@ Tổng số loại từ duy nhất trong `train.en + train.vi`: **66,674** từ.
 | 32,000 | 32,000 | 21,945,600 | 1.98% / 0.69% | 2.41% / 0.79% |
 | Full (min_freq=2) | 44,313 | 28,262,169 | 1.45% / 0.56% | 1.79% / 0.64% |
 
-## 3. Minh họa định tính cách tách từ trên tập Test (`tst2013`)
+## 3. So sánh chất lượng dịch đầu-cuối (Transformer thu gọn, Seed 42, `dev → freeze → test`)
+
+| Tokenizer | Vocab | Tham số | Dev BLEU (Greedy / Beam4) | Test BLEU (Greedy / Beam4) | Thiết bị |
+|---|---:|---:|---:|---:|---|
+| Shared BPE (subword-nmt) | 8,360 | 9,818,280 | 25.10 / 25.85 | 27.89 / 28.49 | NVIDIA GeForce RTX 4050 Laptop GPU |
+| SentencePiece (Unigram) | 8,360 | 9,818,280 | 25.28 / 25.91 | 28.41 / 28.98 | NVIDIA GeForce RTX 3050 Laptop GPU |
+| Word-level (Whitespace) | 8,360 | 9,818,280 | 23.23 / 24.07 | 25.26 / 26.34 | NVIDIA GeForce RTX 3050 Laptop GPU |
+
+## 4. Minh họa định tính cách tách từ trên tập Test (`tst2013`)
 
 ### Câu test #1
 - **EN gốc:** `When I was little , I thought my country was the best on the planet , and I grew up singing a song called &quot; Nothing To Envy . &quot;`

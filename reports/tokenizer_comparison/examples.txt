@@ -1,0 +1,30 @@
+[1] EN : When I was little , I thought my country was the best on the planet , and I grew up singing a song called &quot; Nothing To Envy . &quot;
+    REF: Khi tôi còn nhỏ , Tôi nghĩ rằng BắcTriều Tiên là đất nước tốt nhất trên thế giới và tôi thường hát bài &quot; Chúng ta chẳng có gì phải ghen tị . &quot;
+    BPE (Beam4)           : Khi tôi còn nhỏ , tôi nghĩ đất nước tôi là người tốt nhất trên hành tinh , và tôi lớn lên hát một bài hát gọi là &quot; Không có gì để ghen tị . &quot;
+    SentencePiece (Beam4) : Khi tôi còn nhỏ , tôi nghĩ đất nước tôi là người giỏi nhất trên hành tinh , và tôi lớn lên hát một bài hát có tên là &quot; Không có gì To Envy &quot; .
+    Word-level (Beam4)    : Khi tôi còn nhỏ , tôi nghĩ đất nước tôi là người giỏi nhất trên hành tinh , và tôi lớn lên hát một bài hát có tên là &quot; Không có gì cả . &quot;
+--------------------------------------------------------------------------------
+[141] EN : It also has disadvantages , of course , and the disadvantage of this road is that raveling can occur .
+    REF: Đương nhiên vẫn còn nhiều bất tiện , và điều bất tiện của loại đường này là tình trạng nứt nẻ , bong tróc có thể xảy ra .
+    BPE (Beam4)           : Nó cũng có những bất lợi , tất nhiên , và sự bất lợi của con đường này là sự thúc đẩy có thể xảy ra .
+    SentencePiece (Beam4) : Tất nhiên nó cũng gây tranh cãi , và sự bất đồng của con đường này là điều kiện có thể xảy ra .
+    Word-level (Beam4)    : Tất nhiên nó cũng có sự phân biệt đối xử , và sự kết hợp của con đường này là <unk> có thể xảy ra .
+--------------------------------------------------------------------------------
+[319] EN : The reason is that they &apos;re getting poisoned , and the reason that they &apos;re getting poisoned is because there &apos;s human-wildlife conflicts . The pastoral communities are using this poison to target predators , and in return , the vultures are falling victim to this .
+    REF: Lí do là chúng đang bị đầu độc , chúng bị đầu độc vì có những sự tranh giành giữa con người-và thế giới hoang dã . Những cộng đồng mục đồng đang sử dụng chất độc này để nhằm vào các con vật săn mồi nhưng thay vì vậy , những con kền kền lại là nạn nhân cho này .
+    BPE (Beam4)           : Lý do là họ bị bỏ rơi , và lý do mà họ bị bỏ rơi là bởi vì có những xung đột hoang dã . Những cộng đồng bị bão hoà này sử dụng chất độc này để nhắm vào những kẻ săn mồi , và trong trở về , sự kìm hãm , sự kìm hãm , nạn nhân rơi vào nạn nhân .
+    SentencePiece (Beam4) : Lý do là họ bị nhiễm độc , và lý do họ bị nhiễm độc là bởi vì có những xung đột của loài người . Những cộng đồng quá khứ đang sử dụng thuốc độc này để tiêu diệt cỏ , và trở lại , những nạn nhân đang rơi vào tình trạng này .
+    Word-level (Beam4)    : Lý do là họ đang bị <unk> <unk> , và lý do mà họ nhận được là bởi vì có những xung đột bất đồng . Các cộng đồng dân cư đang sử dụng phương pháp này để mục tiêu , và quay trở lại , người <unk> đang rơi vào nạn nhân này .
+--------------------------------------------------------------------------------
+[571] EN : And I was scared .
+    REF: Tôi đã rất sợ .
+    BPE (Beam4)           : Và tôi sợ .
+    SentencePiece (Beam4) : Và tôi sợ hãi .
+    Word-level (Beam4)    : Và tôi sợ hãi .
+--------------------------------------------------------------------------------
+[1000] EN : Entrepreneurs never come , and they never tell you , in a public meeting , what they want to do with their own money , what opportunity they have identified .
+    REF: Những doanh nhân chẳng bao giờ đến dự , và họ chẳng đời nào cho bạn biết , trong buổi họp cộng đồng , cái họ muốn làm với tiền của mình , cái cơ hội mà họ mới tìm ra .
+    BPE (Beam4)           : Những nhà kinh doanh chưa bao giờ đến , và họ không bao giờ nói với bạn , trong một cuộc họp công cộng , những gì họ muốn làm với tiền của chính họ , cơ hội mà họ đã xác định .
+    SentencePiece (Beam4) : Entrepreneurs chưa bao giờ đến , và họ không bao giờ nói với bạn , trong một cuộc họp công cộng , họ muốn làm gì với tiền của họ , những gì họ đã xác định .
+    Word-level (Beam4)    : Các nhà khoa học không bao giờ đến , và họ không bao giờ nói với bạn , trong một cuộc họp công cộng , họ muốn làm gì với tiền của chính họ , cơ hội họ đã xác định .
+--------------------------------------------------------------------------------

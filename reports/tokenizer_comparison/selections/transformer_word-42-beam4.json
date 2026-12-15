@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "selected_on": "dev",
+  "criterion": "maximum corpus BLEU; first input wins ties",
+  "model": "transformer",
+  "seed": 42,
+  "checkpoint_sha256": "621b5395f7ddfe81efd058619cf2c06084b680a1e51c084e15081caccd3b08db",
+  "config_sha256": "a1b2d7e7907b37c9b11508be908792dd895e9aec84f51627d1dad94d97daf54e",
+  "decoding": "beam4",
+  "data_manifest_sha256": "d85170344cbfe46a4e9f460a799b227665b4a90d21fdb8cb33148754c10eb6cf",
+  "tokenizer_metadata_sha256": "badbc1893bd640fdeb456a033be2912ef7c53268fe5f070ec16a41b6ee8d3668",
+  "dev_bleu": 24.070904925236032,
+  "created_utc": "2026-12-15T14:24:51.027743+00:00",
+  "selected_dev_result": "transformer_word-42-beam4.dev.json",
+  "selected_dev_result_sha256": "2dd9fd7661fb4edfb87dc5c5504ebc383e1620a7f3940c55e049aaedd5bf8f29",
+  "candidate_results": [
+    {
+      "file": "transformer_word-42-beam4.dev.json",
+      "sha256": "2dd9fd7661fb4edfb87dc5c5504ebc383e1620a7f3940c55e049aaedd5bf8f29",
+      "dev_bleu": 24.070904925236032
+    }
+  ]
+}
