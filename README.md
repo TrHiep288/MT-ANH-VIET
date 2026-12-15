@@ -91,7 +91,7 @@ python scripts/run_stage3_eval.py --device cuda --batch-size 32 --skip-ablation
 tensorboard --logdir results/tensorboard
 ```
 
-Log bàn giao nằm trong thư mục `tensorboard` trên [Drive của nhóm](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9). Giải nén `tensorboard_logs.zip` để xem giai đoạn ban đầu. File `events.out.tfevents.1796878462.PC-Trhiep.25100.0` ghi loss, BLEU dev và learning rate của Transformer từ epoch 13 đến 25. Có thể đặt các lượt vào các thư mục con cùng một thư mục log rồi truyền thư mục đó cho `tensorboard --logdir`.
+Log bàn giao nằm trong thư mục `tensorboard` trên [Drive của nhóm](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9). Giải nén `tensorboard_logs.zip` để xem giai đoạn ban đầu, và `tensorboard_ablation_and_warmup_logs.zip` để xem các lượt ablation (`h=2`, `no_warmup`, `warmup4000`, `warmup1` sau sửa) cùng các seed phụ. File `events.out.tfevents.1796878462.PC-Trhiep.25100.0` ghi loss, BLEU dev và learning rate của Transformer từ epoch 13 đến 25. Có thể đặt các lượt vào các thư mục con cùng một thư mục log rồi truyền thư mục đó cho `tensorboard --logdir`.
 
 - Mọi kết quả chính thức phải đi qua [quy trình `dev → freeze → test`](docs/data-and-evaluation.md#chấm-điểm-và-khóa-test): `python -m src.evaluate score` (`dev`) → `python -m src.evaluate freeze` → `python -m src.evaluate score` (`test` kèm `--selection`).
 - `scripts/summarize_results.py` tạo `results/runs.csv` và `results/summary.md` chỉ từ file kết quả thật; **không dùng kết quả fixture unit test làm kết quả báo cáo**.
@@ -159,12 +159,12 @@ python scripts/plot_week5_figures.py --verify-predictions
 `data/`, `runs/`, `checkpoints/`, các tệp `.pt` và `.safetensors` không đưa trực tiếp vào kho Git theo quy định kích thước tệp. Để chạy Web Demo và tái lập đánh giá Seed 42 sau khi `git clone`:
 
 1. Chuẩn bị dữ liệu và BPE: chạy 3 lệnh `download_data.py` → `prepare_data.py` → `train_bpe.py` ở mục cài đặt phía trên.
-2. Đặt các checkpoint chính dùng cho demo và đánh giá.
+2. Đặt các checkpoint chính dùng cho demo và đánh giá (tải từ [Drive của nhóm](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9), sau đó đối chiếu SHA-256):
    - `runs/seq2seq_b16_seed42/best.pt` — Seq2seq epoch 14. SHA-256 `c29ea0d61fc9b8683bf19e785fffa5e47d5c3ed75e44f8a4e8cf87a86269166d`.
-   - `checkpoints/transformer-42.pt` — Transformer epoch 21. SHA-256 `1ed75c5bed408bf63a35eeedf05a739b5f587d63d4e76896dcd7249d4a7f2629`.
+   - `checkpoints/transformer-42.pt` — Transformer epoch 21 (nằm tại `checkpoints/transformer-42.pt` trên Drive). SHA-256 `1ed75c5bed408bf63a35eeedf05a739b5f587d63d4e76896dcd7249d4a7f2629`.
    - LoRA Adapter `EnViT5-base` (`envit5_best_adapter_for_drive.zip`, không đưa `.safetensors` lên Git) — `adapter_model.safetensors` SHA-256 `509d0dd1f8d3c67cb565c92e79bff55088490715d1e8d912e0b12d5a3f0cbb02`.
 
-   Tải Transformer từ thư mục [Transformer epoch 21 trên Drive](https://drive.google.com/drive/folders/1HuBCpLtNIDevJCZTtG8nKmY_RVQ8tMyD), rồi đối chiếu SHA-256 ở trên. File cùng tên ở cấp `MT-ANH-VIET/checkpoints` trên Drive là bản epoch 12. Khi cần chạy tiếp từ bản đó, lưu vào `checkpoints/transformer-epoch12-42.pt`. Checkpoint Seq2seq, các bản ablation và gói adapter `envit5_best_adapter_for_drive.zip` nằm trong [Drive của nhóm](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9). Xem [lệnh tái lập ablation](docs/transformer-handover.md#tái-lập-ablation-transformer-seed-42) để dùng đúng checkpoint và cấu hình.
+   Các checkpoint ablation (`transformer_h2-42.pt`, `transformer_no_warmup-42.pt` và thư mục `warmup_control_seed42/`) cũng nằm trong thư mục `checkpoints/` trên [Drive của nhóm](https://drive.google.com/drive/folders/19DIwwFCMO-q4Pyk5AUT3rVk5HqKXuMk9). Xem [lệnh tái lập ablation](docs/transformer-handover.md#tái-lập-ablation-transformer-seed-42) để dùng đúng checkpoint và cấu hình. (Nếu muốn chạy tiếp `--resume` từ epoch 12, tạo bản epoch 12 bằng lệnh ở mục huấn luyện Transformer phía trên.)
 
 3. Chạy kiểm tra và khởi động giao diện demo:
 
