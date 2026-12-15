@@ -73,7 +73,17 @@ class MultiHeadAttention(nn.Module):
         if mask is not None:
             if mask.dim() == 2:
                 # Phân biệt: Padding Mask [batch_size, k_len] vs Causal Mask [q_len, k_len]
-                if mask.size(0) == bsz and mask.size(1) == k_len:
+                is_causal_2d = (
+                    mask.size(0) == q_len
+                    and mask.size(1) == k_len
+                    and q_len == k_len
+                    and q_len > 1
+                    and torch.equal(
+                        mask.bool(),
+                        torch.triu(torch.ones(q_len, k_len, dtype=torch.bool, device=mask.device), diagonal=1),
+                    )
+                )
+                if not is_causal_2d and mask.size(0) == bsz and mask.size(1) == k_len:
                     mask = mask.unsqueeze(1).unsqueeze(2)  # [batch_size, 1, 1, k_len]
                 else:
                     mask = mask.unsqueeze(0).unsqueeze(1)  # [1, 1, q_len, k_len]

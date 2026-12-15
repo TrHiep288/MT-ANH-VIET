@@ -373,3 +373,12 @@ def test_cuda_amp_training_produces_loadable_checkpoint(prepared_training, tmp_p
     last = load_last(tmp_path / "cuda")
     assert last["scaler_state_dict"] and last["config"]["training"]["amp"]
     Seq2SeqPredictor.from_checkpoint(tmp_path / "cuda/best.pt", prepared_training[0], "cpu")
+
+
+def test_training_state_cpu_capture_and_cross_device_restore():
+    from src.training_state import capture_rng, restore_rng
+
+    state = capture_rng("cpu")
+    assert state["cuda"] == []
+    fake_cuda_state = {**state, "cuda": [torch.ByteTensor([1, 2, 3])]}
+    restore_rng(fake_cuda_state, "cpu")

@@ -19,14 +19,14 @@ def write_once(path, value):
         out.write(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
 
 
-def corpus_bleu(hypotheses, references, bpe=False):
+def corpus_bleu(hypotheses, references, bpe=False, check_bpe_markers=True):
     if len(hypotheses) != len(references) or not references:
         raise ValueError(f"Expected {len(references)} hypotheses, got {len(hypotheses)}")
     if any(t in {"<pad>", "<bos>", "<eos>"} for h in hypotheses for t in h.split()):
         raise ValueError("Decode special IDs with SharedTokenizer.decode before scoring")
     if bpe:
         hypotheses = [unmerge(h) for h in hypotheses]
-    elif any(t.endswith("@@") for h in hypotheses for t in h.split()):
+    elif check_bpe_markers and any(t.endswith("@@") for h in hypotheses for t in h.split()):
         raise ValueError("Found BPE continuation markers; use --hyp-format bpe")
     metric = BLEU(tokenize="13a", lowercase=False, smooth_method="exp", effective_order=False)
     result = metric.corpus_score(hypotheses, [references])
@@ -77,6 +77,11 @@ def score(args):
         value = getattr(args, name)
         if value is not None and (not math.isfinite(value) or value <= 0):
             raise ValueError(f"{name} must be finite and positive")
+    tok_type = metadata.get("tokenizer_type")
+    if tok_type is not None:
+        is_bpe_tokenizer = (tok_type == "bpe")
+    else:
+        is_bpe_tokenizer = ("bpe" in str(metadata.get("algorithm", "bpe")).lower())
     hypotheses = read_lines(args.hyp)
     reference_path = data / "references" / f"{args.split}.vi"
     result = {"schema_version": 1, **identity, "split": args.split,
@@ -87,7 +92,8 @@ def score(args):
               "parameters": args.parameters, "train_seconds": args.train_seconds,
               "decode_seconds": args.decode_seconds,
               "sentences_per_second": len(hypotheses) / args.decode_seconds if args.decode_seconds else None,
-              **corpus_bleu(hypotheses, read_lines(reference_path), args.hyp_format == "bpe")}
+              **corpus_bleu(hypotheses, read_lines(reference_path), args.hyp_format == "bpe",
+                            check_bpe_markers=is_bpe_tokenizer)}
     write_once(args.output, result)
     return result
 

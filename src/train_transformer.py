@@ -29,7 +29,7 @@ from torch.utils.tensorboard import SummaryWriter
 from src.data import ROOT, read_json, read_lines, write_json, write_lines, sha256
 from src.dataset import TranslationDataset, collate_batch
 from src.models import Transformer
-from src.tokenizer import PAD, BOS, EOS
+from src.tokenizer import PAD, BOS, EOS, resolve_tokenizer_dir
 from src.training_state import capture_rng, restore_rng, save_checkpoint
 
 FIXED_BEAMS = {"beam2": 2, "beam4": 4, "beam6": 6}
@@ -47,16 +47,20 @@ def set_seed(seed: int):
 
 
 class WarmupLRScheduler:
-    """Lịch trình điều chỉnh tốc độ học Noam (Linear warmup + Inverse-sqrt decay)."""
+    """Lịch trình điều chỉnh tốc độ học Noam (Linear warmup + Inverse-sqrt decay).
+
+    Khi ``warmup_steps <= 1`` (bỏ warm-up), giữ nguyên ``peak_lr`` thay vì co
+    giãn ``factor`` theo ``sqrt(warmup_steps)`` gây sụt LR ``sqrt(w/step)``.
+    """
 
     def __init__(self, optimizer: torch.optim.Optimizer, d_model: int, warmup_steps: int = 4000, peak_lr: float = 0.0005):
         self.optimizer = optimizer
         self.d_model = d_model
         self.warmup_steps = max(1, warmup_steps)
-        self.peak_lr = peak_lr
+        self.peak_lr = float(peak_lr)
         # Hệ số co giãn để tại step == warmup_steps thì lr đạt đúng peak_lr
         base_peak = self.d_model ** (-0.5) * (self.warmup_steps ** (-0.5))
-        self.factor = peak_lr / base_peak
+        self.factor = self.peak_lr / base_peak
         self.step_num = 0
         # Khởi tạo ngay LR ở bước 1 để tránh optimizer.step() đầu tiên dùng nhầm peak_lr
         init_lr = self.rate(1)
@@ -72,6 +76,8 @@ class WarmupLRScheduler:
         return rate
 
     def rate(self, step: int = None) -> float:
+        if self.warmup_steps <= 1:
+            return self.peak_lr
         if step is None:
             step = self.step_num
         step = max(1, step)
@@ -392,13 +398,18 @@ def main(argv=None):
     print(f"Thiết bị: {device_name} ({device})", flush=True)
 
     # Load Datasets (chỉ tải Train và Dev trong lúc huấn luyện; khóa kiểm thử Test chạy riêng ở evaluate_model.py)
-    tokenizer_dir = args.tokenizer_dir if args.tokenizer_dir is not None else args.data_dir / "bpe"
+    tokenizer_dir = resolve_tokenizer_dir(args.data_dir, config, args.tokenizer_dir)
     print("\n--- Đang nạp dữ liệu và Tokenizer ---", flush=True)
     train_dataset = TranslationDataset(args.data_dir, "train", tokenizer_dir=tokenizer_dir)
     dev_dataset = TranslationDataset(args.data_dir, "dev", tokenizer_dir=tokenizer_dir)
 
     tokenizer = train_dataset.tokenizer
     vocab_size = len(tokenizer)
+    if args.tokenizer_dir is None and "tokenizer_vocab_size" in config and vocab_size != config["tokenizer_vocab_size"]:
+        raise ValueError(
+            f"Kích thước từ vựng tokenizer ({vocab_size}) không khớp config['tokenizer_vocab_size'] "
+            f"({config['tokenizer_vocab_size']}) tại {tokenizer_dir}."
+        )
     print(f"Tokenizer: {tokenizer.metadata.get('algorithm', 'bpe')} ({tokenizer_dir})", flush=True)
     print(f"Kích thước từ vựng (Vocabulary): {vocab_size}", flush=True)
     print(f"Số cặp câu ban đầu - Train: {len(train_dataset):,}, Dev: {len(dev_dataset):,}", flush=True)
@@ -518,16 +529,16 @@ def main(argv=None):
         history = list(checkpoint.get("history") or [])
         if "resume_version" not in checkpoint and not history and run_history_path.is_file():
             history = [row for row in read_json(run_history_path) if row["epoch"] < start_epoch]
+        if patience_counter >= patience:
+            raise ValueError("Lượt chạy đã dừng sớm. Dùng checkpoint tốt nhất để đánh giá.")
+        if max_epochs < start_epoch:
+            raise ValueError(f"--epochs phải lớn hơn epoch đã lưu ({start_epoch - 1}).")
         if "resume_version" in checkpoint:
             # last là nguồn khôi phục nếu tiến trình bị ngắt giữa hai lần ghi.
             if not best_checkpoint_path.is_file() or best_epoch == checkpoint["epoch"]:
                 save_checkpoint(best_checkpoint_path, best)
             write_json(run_history_path, history)
             write_json(latest_history_path, history)
-        if patience_counter >= patience:
-            raise ValueError("Lượt chạy đã dừng sớm. Dùng checkpoint tốt nhất để đánh giá.")
-        if max_epochs < start_epoch:
-            raise ValueError(f"--epochs phải lớn hơn epoch đã lưu ({start_epoch - 1}).")
         print(f"-> [RESUME] Đã nạp epoch {start_epoch - 1}, tốt nhất ở epoch {best_epoch}. "
               f"Tiếp tục từ epoch {start_epoch}, patience {patience_counter}/{patience}.", flush=True)
 
@@ -537,7 +548,7 @@ def main(argv=None):
         for row in history:
             _log_epoch(writer, row)
         if checkpoint is not None and "resume_version" in checkpoint:
-            restore_rng(checkpoint["rng_state"])
+            restore_rng(checkpoint["rng_state"], device)
         # Tránh giữ thêm bản sao CPU của trọng số và optimizer sau khi nạp.
         del checkpoint
 
@@ -627,7 +638,7 @@ def main(argv=None):
                 "optimizer_state_dict": optimizer.state_dict(),
                 "scheduler_step_num": scheduler.step_num,
                 "scaler_state_dict": scaler.state_dict() if scaler is not None else None,
-                "rng_state": capture_rng(),
+                "rng_state": capture_rng(device),
                 "patience_counter": patience_counter,
                 "best": best, "total_train_seconds": total_train_seconds,
                 "history": history, "config": config, "seed": seed,

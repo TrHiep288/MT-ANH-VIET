@@ -378,13 +378,27 @@ def main(argv=None):
         if not checkpoint:
             raise FileExistsError("Thư mục kết quả đã tồn tại; chọn thư mục mới hoặc --resume")
         if any(output_dir.iterdir()):
-            existing = read_json(output_dir / "run.json")
-            history_path = output_dir / "history.json"
-            history_on_disk = read_json(history_path) if history_path.is_file() else []
-            if (not same_run or existing["run_id"] != run_id
-                    or history_on_disk != checkpoint["history"][:len(history_on_disk)]
-                    or len(history_on_disk) > len(checkpoint["history"])):
+            if not same_run:
                 raise ValueError("Thư mục đích có kết quả khác checkpoint; chọn thư mục mới")
+            run_json_path = output_dir / "run.json"
+            if run_json_path.is_file():
+                try:
+                    existing = read_json(run_json_path)
+                except json.JSONDecodeError:
+                    existing = None
+                if existing is not None and existing.get("run_id") != run_id:
+                    raise ValueError("Thư mục đích có kết quả khác checkpoint; chọn thư mục mới")
+            history_path = output_dir / "history.json"
+            if history_path.is_file():
+                try:
+                    history_on_disk = read_json(history_path)
+                except json.JSONDecodeError:
+                    history_on_disk = None
+                if history_on_disk is not None and (
+                    history_on_disk != checkpoint["history"][:len(history_on_disk)]
+                    or len(history_on_disk) > len(checkpoint["history"])
+                ):
+                    raise ValueError("Thư mục đích có kết quả khác checkpoint; chọn thư mục mới")
 
     loaded = build_loaders(args.data_dir, config, seed, device, smoke_settings)
     train_loader, dev_loader, sampler, tokenizer, references, dev_ids, selection = loaded
@@ -461,7 +475,7 @@ def main(argv=None):
         if checkpoint:
             for row in history:
                 _log_epoch(writer, row)
-            _restore_rng(checkpoint["rng_state"])
+            _restore_rng(checkpoint["rng_state"], device)
         for epoch in range(start_epoch, training["max_epochs"] + 1):
             sampler.set_epoch(epoch - 1)
             train = train_one_epoch(model, train_loader, optimizer, scaler, criterion, device,
@@ -496,7 +510,7 @@ def main(argv=None):
             save_checkpoint(output_dir / "last.pt", {
                 **base_checkpoint(), "resumable": True, "epoch": epoch,
                 "model_state_dict": model.state_dict(), "optimizer_state_dict": optimizer.state_dict(),
-                "scaler_state_dict": scaler.state_dict(), "rng_state": _capture_rng(),
+                "scaler_state_dict": scaler.state_dict(), "rng_state": _capture_rng(device),
                 "history": history, "global_step": global_step, "bad_epochs": bad_epochs,
                 "best_dev_bleu": best_bleu, "best_model_state_dict": best_state,
                 "best_metrics": best_metrics, "best_predictions": best_predictions,

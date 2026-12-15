@@ -287,3 +287,13 @@ def test_compare_tokenizers_script_on_fixture(prepared_corpus, tmp_path):
     assert report_md.is_file()
     assert (figs_dir / "tokenizer_oov_and_fertility.png").is_file()
     assert (figs_dir / "tokenizer_length_distribution.png").is_file()
+
+
+def test_resolve_tokenizer_dir_respects_config_and_override(tmp_path):
+    from src.tokenizer import resolve_tokenizer_dir
+
+    assert resolve_tokenizer_dir(tmp_path, {"tokenizer": "sentencepiece"}) == tmp_path / "spm"
+    assert resolve_tokenizer_dir(tmp_path, {"tokenizer": "word"}) == tmp_path / "word"
+    assert resolve_tokenizer_dir(tmp_path, {}) == tmp_path / "bpe"
+    custom = tmp_path / "custom"
+    assert resolve_tokenizer_dir(tmp_path, {"tokenizer": "word"}, custom) == custom

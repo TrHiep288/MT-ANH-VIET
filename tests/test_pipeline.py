@@ -268,3 +268,21 @@ def test_evaluate_cli_supports_beam_ablation_choices(prepared, tmp_path, monkeyp
     )
     evaluate.main()
     assert read_json(test_out)["decoding"] == decoding
+
+
+def test_clean_splits_accepts_int_exclusion_keys():
+    raw = {
+        "train": [("hello", "xin chào"), ("world", "thế giới")],
+        "dev": [("dev one", "một")],
+        "test": [("test one", "hai")],
+    }
+    cleaned, kept_ids, _ = clean_splits(raw, exclusions={1: "misaligned"})
+    assert kept_ids == [2]
+    assert cleaned["train"] == [("world", "thế giới")]
+
+
+def test_corpus_bleu_allows_at_markers_when_check_disabled():
+    res = corpus_bleu(["foo@@ bar"], ["foo@@ bar"], bpe=False, check_bpe_markers=False)
+    assert res["bleu"] > 0.0
+    with pytest.raises(ValueError):
+        corpus_bleu(["foo@@ bar"], ["foo@@ bar"], bpe=False, check_bpe_markers=True)

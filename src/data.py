@@ -6,6 +6,7 @@ import tarfile
 import unicodedata
 from collections import Counter
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,7 +28,18 @@ def read_json(path):
 def write_json(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    payload = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+    with NamedTemporaryFile("w", dir=path.parent, suffix=".tmp", encoding="utf-8", newline="\n", delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(payload)
+        except Exception:
+            temporary.unlink(missing_ok=True)
+            raise
+    try:
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def read_lines(path):
@@ -134,7 +146,7 @@ def overlaps(left, right):
 
 
 def clean_splits(raw, exclusions=None):
-    exclusions = exclusions or {}
+    exclusions = {str(k): v for k, v in (exclusions or {}).items()}
     if any(int(i) < 1 or int(i) > len(raw["train"]) for i in exclusions):
         raise ValueError("Manual exclusion outside original training line range")
     normalized = {split: [(normalize(en), normalize(vi)) for en, vi in pairs]
@@ -189,7 +201,7 @@ def prepare(data_dir, report_path, config, exclusions=None):
     for split in ("dev", "test"):
         path = data_dir / "references" / f"{split}.vi"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes((data_dir / "raw" / f"{SPLITS[split]}.vi").read_bytes())
+        path.write_bytes((data_dir / "raw" / f"{config['splits'][split]}.vi").read_bytes())
     files = {str(p.relative_to(data_dir)).replace("\\", "/"): sha256(p)
              for folder in ("raw", "processed", "references")
              for p in sorted((data_dir / folder).iterdir()) if p.is_file()}

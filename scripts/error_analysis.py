@@ -169,8 +169,10 @@ def select_20_examples(
 
 
 def _resolve_optional_path(cli_path: Optional[Path], *fallbacks: Path) -> Optional[Path]:
-    """Chọn file đầu tiên tồn tại giữa đường dẫn CLI và các fallback."""
-    if cli_path is not None and cli_path.exists():
+    """Chọn file từ đường dẫn CLI (báo lỗi nếu không tồn tại) hoặc fallback khi không truyền."""
+    if cli_path is not None:
+        if not cli_path.exists():
+            raise FileNotFoundError(f"Không tìm thấy tệp giả thuyết đã chỉ định: {cli_path}")
         return cli_path
     for path in fallbacks:
         if path.exists():

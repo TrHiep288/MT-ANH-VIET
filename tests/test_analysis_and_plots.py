@@ -308,3 +308,13 @@ def test_plot_attention_sample_handles_missing_data_gracefully(tmp_path):
     dummy_ckpt = tmp_path / "dummy.pt"
     dummy_ckpt.write_bytes(b"placeholder")
     plot_attention_sample(dummy_ckpt, cfg, missing_data, tmp_path / "out2.png", device="cpu")
+
+
+def test_error_analysis_missing_cli_path_raises(tmp_path):
+    from scripts.error_analysis import _resolve_optional_path
+
+    fallback = tmp_path / "fallback.txt"
+    fallback.write_text("ok\n", encoding="utf-8")
+    with pytest.raises(FileNotFoundError):
+        _resolve_optional_path(tmp_path / "missing.txt", fallback)
+    assert _resolve_optional_path(None, fallback) == fallback

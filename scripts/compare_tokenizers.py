@@ -156,9 +156,10 @@ def word_vocab_sensitivity(data_dir, vocab_sizes=(4000, 8360, 16000, 32000, None
         vocab_set = set(selected)
         actual_size = len(selected) + 4
         # Transformer small (d_model=256, 3+3 layers, share_embeddings=True):
-        # non-embedding params = 9,818,280 - 8,360 * 256 = 7,678,120 (bias on generator adds vocab_size)
-        # Exact delta vs 8,360 vocab with share_embeddings=True is (V - 8360) * (d_model + 1)
-        est_params = 9818280 + (actual_size - 8360) * (256 + 1)
+        # share_embeddings=True shares encoder.embedding and decoder.embedding (V * d_model),
+        # while self.generator = nn.Linear(d_model, V) has its own weight (V * d_model) + bias (V).
+        # Exact delta vs 8,360 vocab is (V - 8360) * (2 * d_model + 1) = (V - 8360) * 513.
+        est_params = 9818280 + (actual_size - 8360) * (2 * 256 + 1)
         row = {
             "label": f"Full (min_freq={min_freq})" if cap is None else f"{cap:,}",
             "vocab_size": actual_size,

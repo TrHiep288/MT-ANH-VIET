@@ -4,7 +4,7 @@ from pathlib import Path
 
 import torch
 
-from src.data import ROOT, read_json, verify_manifest
+from src.data import ROOT, read_json, sha256, verify_manifest
 from src.inference.beam_search import _validate_max_tokens as _check_max_tokens
 from src.inference.predictor import (
     FIXED_BEAM_SIZES,
@@ -12,7 +12,7 @@ from src.inference.predictor import (
     _validate_strategy_and_beam,
 )
 from src.models import Transformer
-from src.tokenizer import BOS, EOS, PAD, SharedTokenizer
+from src.tokenizer import BOS, EOS, PAD, load_tokenizer, resolve_tokenizer_dir
 
 
 class TransformerPredictor:
@@ -21,7 +21,7 @@ class TransformerPredictor:
     def __init__(
         self,
         model: Transformer,
-        tokenizer: SharedTokenizer,
+        tokenizer,
         max_new_tokens: int = 150,
         *,
         strategy: str = "beam4",
@@ -48,8 +48,9 @@ class TransformerPredictor:
         config_path: str | Path = ROOT / "configs/transformer.json",
         data_dir: str | Path = ROOT / "data",
         device: str | torch.device = "auto",
+        tokenizer_dir: str | Path | None = None,
     ) -> "TransformerPredictor":
-        """Nạp checkpoint Transformer và Shared BPE tokenizer để phục vụ suy luận."""
+        """Nạp checkpoint Transformer và tokenizer tương ứng (BPE/SPM/Word) để phục vụ suy luận."""
         if str(device) == "auto":
             device = "cuda" if torch.cuda.is_available() else "cpu"
         device = torch.device(device)
@@ -62,7 +63,6 @@ class TransformerPredictor:
         config_path = Path(config_path)
         data_dir = Path(data_dir)
         verify_manifest(data_dir)
-        tokenizer = SharedTokenizer(data_dir / "bpe")
 
         checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
         if not isinstance(checkpoint, dict) or not isinstance(checkpoint.get("model_state_dict"), dict):
@@ -71,6 +71,16 @@ class TransformerPredictor:
         file_config = read_json(config_path) if config_path.is_file() else {}
         ckpt_config = checkpoint.get("config") if isinstance(checkpoint.get("config"), dict) else {}
         arch_config = ckpt_config if ckpt_config else file_config
+
+        resolved_tokenizer_dir = resolve_tokenizer_dir(data_dir, arch_config, tokenizer_dir)
+        actual_tok_hash = sha256(resolved_tokenizer_dir / "metadata.json")
+        ckpt_tok_hash = checkpoint.get("tokenizer_metadata_sha256")
+        if ckpt_tok_hash is not None and ckpt_tok_hash != actual_tok_hash:
+            raise ValueError(
+                f"Tokenizer không khớp checkpoint Transformer (checkpoint={ckpt_tok_hash[:12]}, "
+                f"tokenizer_dir={actual_tok_hash[:12]})."
+            )
+        tokenizer = load_tokenizer(resolved_tokenizer_dir)
 
         model = Transformer(
             vocab_size=len(tokenizer),

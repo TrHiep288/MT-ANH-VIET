@@ -47,11 +47,12 @@ class PositionalEncoding(nn.Module):
             x: Tensor đầu vào có kích thước [batch_size, seq_len, d_model]
         """
         seq_len = x.size(1)
-        # Cơ chế cấp phát động: Nếu gặp câu dài hơn bộ đệm ban đầu, tự động mở rộng PE
+        # Nếu gặp câu dài hơn bộ đệm ban đầu, tính PE cục bộ thay vì ghi đè buffer self.pe
+        # để không làm thay đổi kích thước tensor trong state_dict khi load_state_dict(strict=True).
         if seq_len > self.pe.size(1):
-            new_max = max(seq_len + 500, self.pe.size(1) * 2)
-            self.pe = self._build_pe(new_max, self.d_model).to(device=x.device, dtype=self.pe.dtype)
+            pe = self._build_pe(seq_len, self.d_model).to(device=x.device, dtype=x.dtype)
+        else:
+            pe = self.pe[:, :seq_len, :].to(dtype=x.dtype, device=x.device)
 
-        # Cắt đúng độ dài seq_len và cộng trực tiếp vào x
-        x = x + self.pe[:, :seq_len, :].to(dtype=x.dtype, device=x.device)
+        x = x + pe
         return self.dropout(x)

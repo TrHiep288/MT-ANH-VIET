@@ -354,6 +354,26 @@ class WordTokenizer:
         return " ".join(tokens)
 
 
+TOKENIZER_SUBDIRS = {
+    "bpe": "bpe",
+    "sentencepiece": "spm",
+    "spm": "spm",
+    "word": "word",
+}
+
+
+def resolve_tokenizer_dir(data_dir, config=None, tokenizer_dir=None):
+    """Resolve tokenizer directory from explicit CLI path or config['tokenizer'] (default: bpe)."""
+    if tokenizer_dir is not None:
+        return Path(tokenizer_dir)
+    tok_type = "bpe"
+    if isinstance(config, dict) and config.get("tokenizer") is not None:
+        tok_type = str(config["tokenizer"]).strip().lower()
+    if tok_type not in TOKENIZER_SUBDIRS:
+        raise ValueError(f"Unsupported tokenizer in config: {tok_type}")
+    return Path(data_dir) / TOKENIZER_SUBDIRS[tok_type]
+
+
 def load_tokenizer(directory):
     """Load BPE, SentencePiece, or Word-level tokenizer based on metadata.json."""
     directory = Path(directory)

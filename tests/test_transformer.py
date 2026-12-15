@@ -508,3 +508,112 @@ def test_evaluate_model_does_not_overwrite_summary_without_flag(tmp_path):
     evaluate_main(update_flags)
     assert (results_dir2 / "summary.md").read_text(encoding="utf-8") != summary_sentinel
     assert "transformer" in (results_dir2 / "runs.csv").read_text(encoding="utf-8")
+
+
+def test_transformer_param_delta_is_513_per_token():
+    base = Transformer(vocab_size=8360, d_model=256, nhead=4, num_encoder_layers=3,
+                       num_decoder_layers=3, d_ff=1024, share_embeddings=True).count_parameters()
+    small = Transformer(vocab_size=4000, d_model=256, nhead=4, num_encoder_layers=3,
+                        num_decoder_layers=3, d_ff=1024, share_embeddings=True).count_parameters()
+    assert base == 9818280
+    assert small == 7581600
+    assert base - small == (8360 - 4000) * (2 * 256 + 1)
+
+
+def test_warmup_scheduler_no_warmup_does_not_collapse_lr():
+    from src.train_transformer import WarmupLRScheduler
+
+    param = torch.nn.Parameter(torch.zeros(1))
+    opt = torch.optim.SGD([param], lr=1.0)
+    sched = WarmupLRScheduler(opt, d_model=256, warmup_steps=1, peak_lr=5e-4)
+    assert sched.rate(1) == pytest.approx(5e-4)
+    assert sched.rate(100) == pytest.approx(5e-4)
+    assert sched.rate(4000) == pytest.approx(5e-4)
+    assert sched.step() == pytest.approx(5e-4)
+
+
+def test_evaluate_model_resolve_decoding_settings():
+    import argparse
+    import math
+    from scripts.evaluate_model import _resolve_decoding_settings
+
+    cfg = {"decoding": "beam4", "beam_size": 4, "length_penalty": 0.6}
+    args = argparse.Namespace(decoding="beam2", beam_size=None, length_penalty=None)
+    assert _resolve_decoding_settings(args, cfg) == ("beam2", 2, 0.6)
+
+    args_b3 = argparse.Namespace(decoding=None, beam_size=3, length_penalty=None)
+    assert _resolve_decoding_settings(args_b3, cfg) == ("beam", 3, 0.6)
+
+    with pytest.raises(ValueError):
+        _resolve_decoding_settings(argparse.Namespace(decoding=None, beam_size=None, length_penalty=-0.1), cfg)
+    with pytest.raises(ValueError):
+        _resolve_decoding_settings(argparse.Namespace(decoding=None, beam_size=None, length_penalty=math.nan), cfg)
+
+
+def test_attention_2d_causal_mask_when_bsz_equals_q_len():
+    from src.models.transformer.attention import MultiHeadAttention
+
+    attn = MultiHeadAttention(d_model=16, nhead=2, dropout=0.0)
+    attn.eval()
+    x = torch.randn(4, 4, 16)
+    causal = torch.triu(torch.ones(4, 4, dtype=torch.bool), diagonal=1)
+    with torch.no_grad():
+        _, weights = attn(x, x, x, mask=causal)
+    upper = torch.triu(torch.ones(4, 4, dtype=torch.bool), diagonal=1)
+    assert float(weights[:, :, upper].abs().max()) < 1e-6
+
+
+def test_positional_encoding_long_seq_keeps_state_dict_shape():
+    from src.models.transformer.embeddings import PositionalEncoding
+
+    pe = PositionalEncoding(d_model=16, max_len=10, dropout=0.0)
+    x = torch.zeros(1, 25, 16)
+    out = pe(x)
+    assert out.shape == (1, 25, 16)
+    assert pe.state_dict()["pe"].shape == (1, 10, 16)
+
+
+def test_transformer_predictor_checks_tokenizer_hash(tmp_path):
+    from src.data import sha256, write_json
+    from src.inference.transformer_predictor import TransformerPredictor
+    from src.tokenizer import SPECIAL_TOKENS
+
+    for folder in ("raw", "processed", "references"):
+        (tmp_path / folder).mkdir(parents=True, exist_ok=True)
+    write_json(tmp_path / "manifest.json", {"schema_version": 1, "splits": {}, "files": {}})
+
+    word_dir = tmp_path / "word"
+    word_dir.mkdir()
+    vocab = SPECIAL_TOKENS + ["hello", "world"]
+    write_json(word_dir / "vocab.json", vocab)
+    write_json(word_dir / "metadata.json", {
+        "schema_version": 1,
+        "tokenizer_type": "word",
+        "algorithm": "whitespace word-level",
+        "files": {"vocab.json": sha256(word_dir / "vocab.json")},
+    })
+
+    model = Transformer(vocab_size=len(vocab), d_model=16, nhead=2,
+                        num_encoder_layers=1, num_decoder_layers=1, d_ff=32, share_embeddings=True)
+    ckpt_path = tmp_path / "model.pt"
+    torch.save({
+        "model_state_dict": model.state_dict(),
+        "config": {"tokenizer": "word", "d_model": 16, "nhead": 2,
+                   "num_encoder_layers": 1, "num_decoder_layers": 1, "dim_feedforward": 32,
+                   "dropout": 0.1, "share_embeddings": True},
+        "tokenizer_metadata_sha256": sha256(word_dir / "metadata.json"),
+    }, ckpt_path)
+
+    pred = TransformerPredictor.from_checkpoint(ckpt_path, config_path=tmp_path / "none.json",
+                                              data_dir=tmp_path, device="cpu")
+    assert len(pred.tokenizer) == len(vocab)
+
+    torch.save({
+        "model_state_dict": model.state_dict(),
+        "config": {"tokenizer": "word", "d_model": 16, "nhead": 2,
+                   "num_encoder_layers": 1, "num_decoder_layers": 1, "dim_feedforward": 32},
+        "tokenizer_metadata_sha256": "0" * 64,
+    }, ckpt_path)
+    with pytest.raises(ValueError, match="Tokenizer"):
+        TransformerPredictor.from_checkpoint(ckpt_path, config_path=tmp_path / "none.json",
+                                             data_dir=tmp_path, device="cpu")

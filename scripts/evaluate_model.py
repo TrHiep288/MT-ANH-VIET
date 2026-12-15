@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import argparse
+import math
 import torch
 from torch.utils.data import DataLoader
 
@@ -17,6 +18,7 @@ from src.data import ROOT, read_json, write_lines, sha256
 from src.dataset import TranslationDataset, collate_batch
 from src.models import Transformer
 from src.evaluate import score, freeze
+from src.tokenizer import resolve_tokenizer_dir
 from src.train_transformer import generate_translations
 from scripts.summarize_results import summarize
 
@@ -51,18 +53,38 @@ def _validate_checkpoint_config(config: dict, checkpoint: dict) -> None:
 
 def _resolve_decoding_settings(args, config: dict) -> tuple[str, int, float]:
     """Hợp nhất cấu hình giải mã từ CLI và config, phát hiện xung đột beam_size."""
-    beam_size = args.beam_size if args.beam_size is not None else config.get("beam_size", 4)
-    if isinstance(beam_size, bool) or not isinstance(beam_size, int) or beam_size < 1:
-        raise ValueError("beam_size phải là số nguyên dương")
-    alpha = float(args.length_penalty if args.length_penalty is not None else config.get("length_penalty", 0.6))
+    raw_alpha = args.length_penalty if args.length_penalty is not None else config.get("length_penalty", 0.6)
+    if isinstance(raw_alpha, bool) or not isinstance(raw_alpha, (int, float)):
+        raise ValueError("length_penalty (alpha) phải là số thực hữu hạn không âm")
+    alpha = float(raw_alpha)
+    if not math.isfinite(alpha) or alpha < 0:
+        raise ValueError("length_penalty (alpha) phải hữu hạn và không âm")
 
     if args.decoding is not None:
         decoding = args.decoding
     elif args.beam_size is not None:
-        decoding = "greedy" if beam_size == 1 else f"beam{beam_size}"
+        if isinstance(args.beam_size, bool) or not isinstance(args.beam_size, int) or args.beam_size < 1:
+            raise ValueError("beam_size phải là số nguyên dương")
+        if args.beam_size == 1:
+            decoding = "greedy"
+        elif args.beam_size in FIXED_BEAMS.values():
+            decoding = f"beam{args.beam_size}"
+        else:
+            decoding = "beam"
     else:
         decoding = config.get("decoding", "beam4")
 
+    if args.beam_size is not None:
+        beam_size = args.beam_size
+    elif decoding in FIXED_BEAMS:
+        beam_size = FIXED_BEAMS[decoding]
+    elif decoding == "greedy":
+        beam_size = 1
+    else:
+        beam_size = config.get("beam_size", 4)
+
+    if isinstance(beam_size, bool) or not isinstance(beam_size, int) or beam_size < 1:
+        raise ValueError("beam_size phải là số nguyên dương")
     if decoding in FIXED_BEAMS and beam_size != FIXED_BEAMS[decoding]:
         raise ValueError(f"--decoding {decoding} yêu cầu --beam-size {FIXED_BEAMS[decoding]} (nhận {beam_size})")
     return decoding, beam_size, alpha
@@ -131,7 +153,7 @@ def main(argv=None):
     print(f"Thiết bị: {device_name} ({device}) | Precision: {'AMP FP16' if amp_enabled else 'FP32'} | Warm-up: {'tắt' if args.no_warmup else 'bật'}")
 
     # Nạp dữ liệu
-    tokenizer_dir = args.tokenizer_dir if args.tokenizer_dir is not None else args.data_dir / "bpe"
+    tokenizer_dir = resolve_tokenizer_dir(args.data_dir, config, args.tokenizer_dir)
     ckpt_tok_hash = checkpoint.get("tokenizer_metadata_sha256")
     actual_tok_hash = sha256(tokenizer_dir / "metadata.json")
     if ckpt_tok_hash is not None and ckpt_tok_hash != actual_tok_hash:
@@ -181,6 +203,11 @@ def main(argv=None):
     dev_run_output = runs_dir / f"{run_stem}{suffix}.dev.json"
     selection_output = selections_dir / f"{run_stem}{suffix}.json"
     test_run_output = runs_dir / f"{run_stem}{suffix}.test.json"
+
+    protected_outputs = [dev_run_output] if args.dev_only else [dev_run_output, selection_output, test_run_output]
+    for protected in protected_outputs:
+        if protected.exists():
+            raise FileExistsError(f"Kết quả đánh giá đã tồn tại (write_once): {protected}")
 
     # 1. Sinh bản dịch và chấm điểm DEV
     print("\n[1/3] Đang sinh bản dịch trên tập DEV...")

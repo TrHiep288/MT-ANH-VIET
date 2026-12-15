@@ -360,11 +360,16 @@ def create_bundle_zip(bundle_path: Path, seq_reports: Path, tr_reports: Path, re
 def run_stage3(args) -> None:
     device = resolve_device(args.device)
     seq_reports = ROOT / f"reports/seq2seq_b16_seed{args.seed}"
-    seq_run_dir = args.seq2seq_checkpoint.parent
+    seq2seq_ckpt = args.seq2seq_checkpoint or (ROOT / f"runs/seq2seq_b16_seed{args.seed}/best.pt")
+    transformer_ckpt = args.transformer_checkpoint or (ROOT / f"checkpoints/transformer-{args.seed}.pt")
+    transformer_h2_ckpt = args.transformer_h2_checkpoint or (ROOT / f"checkpoints/transformer_h2-{args.seed}.pt")
+    transformer_no_warmup_ckpt = args.transformer_no_warmup_checkpoint or (ROOT / f"checkpoints/transformer_no_warmup-{args.seed}.pt")
+
+    seq_run_dir = seq2seq_ckpt.parent
     tr_reports = ROOT / f"reports/transformer_seed{args.seed}"
     results_dir = ROOT / "results"
 
-    preflight_check(args.data_dir, args.seq2seq_checkpoint, args.transformer_checkpoint)
+    preflight_check(args.data_dir, seq2seq_ckpt, transformer_ckpt)
     train_seconds = resolve_seq2seq_train_seconds(seq_reports, seq_run_dir)
 
     print(f"=== BẮT ĐẦU CHẶNG 3 (Seed {args.seed} | Device: {device} | Batch: {args.batch_size} | Precision: FP32) ===", flush=True)
@@ -373,7 +378,7 @@ def run_stage3(args) -> None:
             spec,
             python_exe=sys.executable,
             data_dir=args.data_dir,
-            checkpoint=args.seq2seq_checkpoint,
+            checkpoint=seq2seq_ckpt,
             reports_dir=seq_reports,
             work_dir=args.work_dir,
             batch_size=args.batch_size,
@@ -383,9 +388,9 @@ def run_stage3(args) -> None:
         )
 
     ckpt_map = {
-        "transformer": args.transformer_checkpoint,
-        "transformer_h2": args.transformer_h2_checkpoint,
-        "transformer_no_warmup": args.transformer_no_warmup_checkpoint,
+        "transformer": transformer_ckpt,
+        "transformer_h2": transformer_h2_ckpt,
+        "transformer_no_warmup": transformer_no_warmup_ckpt,
     }
     transformer_test_scores = []
     for spec in TRANSFORMER_SPECS:
@@ -430,7 +435,7 @@ def run_stage3(args) -> None:
             _run_cmd([sys.executable, str(ROOT / "scripts/plot_week4_figures.py")])
             _run_cmd([
                 sys.executable, str(ROOT / "scripts/plot_week5_figures.py"),
-                "--checkpoint", str(args.transformer_checkpoint), "--data-dir", str(args.data_dir),
+                "--checkpoint", str(transformer_ckpt), "--data-dir", str(args.data_dir),
                 "--device", device, "--verify-predictions",
             ])
         else:
@@ -445,10 +450,10 @@ def run_stage3(args) -> None:
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
-    parser.add_argument("--seq2seq-checkpoint", type=Path, default=ROOT / "runs/seq2seq_b16_seed42/best.pt")
-    parser.add_argument("--transformer-checkpoint", type=Path, default=ROOT / "checkpoints/transformer-42.pt")
-    parser.add_argument("--transformer-h2-checkpoint", type=Path, default=ROOT / "checkpoints/transformer_h2-42.pt")
-    parser.add_argument("--transformer-no-warmup-checkpoint", type=Path, default=ROOT / "checkpoints/transformer_no_warmup-42.pt")
+    parser.add_argument("--seq2seq-checkpoint", type=Path, default=None)
+    parser.add_argument("--transformer-checkpoint", type=Path, default=None)
+    parser.add_argument("--transformer-h2-checkpoint", type=Path, default=None)
+    parser.add_argument("--transformer-no-warmup-checkpoint", type=Path, default=None)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--seed", type=int, default=42)
