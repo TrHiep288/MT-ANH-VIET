@@ -1,5 +1,5 @@
 {
-  "revision": "a96ccb413e2aca734581b3e917f37f823a86d84b",
+  "revision": "6ed584ff4d37dd5fed3fc4949378eccaedaf4618",
   "device": "NVIDIA GeForce RTX 4050 Laptop GPU",
   "torch": "2.15.0+cu132",
   "cuda": "13.2",
@@ -13,6 +13,7 @@
     "warmup4000": 4000,
     "warmup1": 1
   },
+  "warmup1_schedule": "Fixed WarmupLRScheduler: constant peak_lr=0.0005 when warmup_steps<=1 (prior unfixed Noam run starved LR and reached 2.1314 BLEU)",
   "runs": [
     {
       "warmup_steps": 4000,
@@ -26,12 +27,12 @@
     {
       "warmup_steps": 1,
       "epoch": 12,
-      "dev_bleu": 1.8011642496073157,
-      "test_bleu": 2.1313515162558265,
-      "train_seconds_total": 2333.5280000000002,
+      "dev_bleu": 23.695464042423218,
+      "test_bleu": 26.31912949625807,
+      "train_seconds_total": 2232.243,
       "checkpoint": "warmup1-42.pt",
-      "checkpoint_sha256": "93f84b1a68d7ea2318796e18f3c3e83abfdc405dd6e0f76b24bdc775b5d1fa7a"
+      "checkpoint_sha256": "302d7634a6c6625658b7de78f570295bee5102db9f15b6ea3289b7fe12b6a5d5"
     }
   ],
-  "test_bleu_delta_4000_minus_1": 24.940004017381128
+  "test_bleu_delta_4000_minus_1": 0.7522260373788825
 }

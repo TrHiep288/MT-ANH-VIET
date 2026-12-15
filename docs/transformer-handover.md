@@ -37,7 +37,7 @@ Beam6 đạt BLEU dev cao nhất cho Seq2seq (21,09) và Beam6 cao nhất cho Tr
 
 Transformer seed 42 được chạy tiếp từ epoch 12. BLEU dev theo log huấn luyện đạt đỉnh 25,10 ở epoch 21. Bốn epoch tiếp theo lần lượt đạt 24,93 / 24,62 / 24,99 / 25,01, nên lượt chạy dừng sớm ở epoch 25. Điểm trong bảng đến từ lượt chấm riêng trên checkpoint đã lưu.
 
-Bảng ablation lịch sử trên Tesla T4 dùng mốc Transformer chuẩn epoch 12 (27,30 BLEU test Greedy). Biến thể h=2 đạt 26,98 và lịch warm-up 1 bước đạt 1,95. Đối chứng warm-up riêng với cùng ngân sách 12 epoch trên RTX 4050 Laptop đạt 27,07 BLEU với lịch 4.000 bước và 2,13 với lịch 1 bước.
+Bảng ablation lịch sử trên Tesla T4 dùng mốc Transformer chuẩn epoch 12 (27,30 BLEU test Greedy). Biến thể h=2 đạt 26,98; lượt chạy `warmup_steps=1` cũ đạt 1,95 trên Tesla T4 (và 2,13 trên RTX 4050) do hệ số Noam trước khi sửa làm LR giảm $\sqrt{1/\text{step}}$ (thấp hơn 63,25× tại bước 4.000). Sau khi sửa `WarmupLRScheduler` giữ nguyên `peak_lr = 5e-4` khi `warmup_steps <= 1`, đối chứng cùng ngân sách 12 epoch trên RTX 4050 Laptop đạt **27,07 BLEU** (`24,30` dev) với lịch 4.000 bước và **26,32 BLEU** (`23,70` dev) khi bỏ warm-up (chênh lệch **+0,75 BLEU**).
 
 Các bản ghi gốc của ablation được lưu trong [epoch12_ablation](../reports/transformer_seed42/scores/epoch12_ablation/). BLEU là corpus SacreBLEU, tokenizer 13a, phân biệt hoa/thường.
 
@@ -94,7 +94,7 @@ Checkpoint chuẩn và `h=2` trong bảng lưu ở epoch 12, còn `warmup_steps=
 
 ### Đối chứng warm-up với cùng ngân sách 12 epoch
 
-Hai cấu hình dưới đây chỉ khác `warmup_steps`. Cả hai dùng seed 42, 12 epoch, cùng dữ liệu/BPE và chọn checkpoint theo BLEU dev Greedy. Bản ghi thí nghiệm lưu mã băm checkpoint, phiên bản mã và kết quả của từng lượt. [Kết quả đối chứng](../reports/transformer_seed42/warmup_control.json)
+Hai cấu hình dưới đây chỉ khác `warmup_steps`. Cả hai dùng seed 42, 12 epoch, cùng dữ liệu/BPE và chọn checkpoint theo BLEU dev Greedy. Bản ghi thí nghiệm lưu mã băm checkpoint, phiên bản mã và kết quả của từng lượt (`warmup4000`: `27,07` BLEU test, `warmup1` với scheduler đã sửa giữ `peak_lr=5e-4`: `26,32` BLEU test). [Kết quả đối chứng](../reports/transformer_seed42/warmup_control.json)
 
 ```bash
 python src/train_transformer.py --config configs/transformer_warmup_control_4000.json --run-name warmup4000 --seed 42 --device cuda --checkpoint-dir runs/warmup_repro/checkpoints --results-dir runs/warmup_repro/train_4000

@@ -357,7 +357,7 @@
       {
         "label": "4,000",
         "vocab_size": 4000,
-        "est_transformer_params": 8697760,
+        "est_transformer_params": 7581600,
         "dev_en_oov_pct": 11.8072,
         "dev_vi_oov_pct": 3.6155,
         "test_en_oov_pct": 13.0687,
@@ -375,7 +375,7 @@
       {
         "label": "16,000",
         "vocab_size": 16000,
-        "est_transformer_params": 11781760,
+        "est_transformer_params": 13737600,
         "dev_en_oov_pct": 3.6165,
         "dev_vi_oov_pct": 1.1663,
         "test_en_oov_pct": 4.2614,
@@ -384,7 +384,7 @@
       {
         "label": "32,000",
         "vocab_size": 32000,
-        "est_transformer_params": 15893760,
+        "est_transformer_params": 21945600,
         "dev_en_oov_pct": 1.9762,
         "dev_vi_oov_pct": 0.6852,
         "test_en_oov_pct": 2.4057,
@@ -393,7 +393,7 @@
       {
         "label": "Full (min_freq=2)",
         "vocab_size": 44313,
-        "est_transformer_params": 19058201,
+        "est_transformer_params": 28262169,
         "dev_en_oov_pct": 1.4473,
         "dev_vi_oov_pct": 0.5627,
         "test_en_oov_pct": 1.7884,

@@ -117,9 +117,9 @@ Beam6 đạt BLEU dev cao nhất cho cả Seq2seq (21,09) và Transformer (25,90
 
 Transformer seed 42 được chạy tiếp từ epoch 12. BLEU dev theo log huấn luyện đạt đỉnh 25,10 ở epoch 21. Bốn epoch tiếp theo lần lượt đạt 24,93 / 24,62 / 24,99 / 25,01, nên lượt chạy dừng sớm ở epoch 25. Điểm trong bảng đến từ lượt chấm riêng trên checkpoint đã lưu.
 
-Bảng ablation lịch sử trên Tesla T4 dùng mốc Transformer chuẩn epoch 12 (27,30 BLEU test Greedy). Biến thể h=2 đạt 26,98 và lịch warm-up 1 bước đạt 1,95. Đối chứng warm-up riêng với cùng ngân sách 12 epoch trên RTX 4050 Laptop đạt 27,07 BLEU với lịch 4.000 bước và 2,13 với lịch 1 bước.
+Bảng ablation lịch sử trên Tesla T4 dùng mốc Transformer chuẩn epoch 12 (27,30 BLEU test Greedy). Biến thể h=2 đạt 26,98; lượt chạy `warmup_steps=1` cũ đạt 1,95 trên Tesla T4 (và 2,13 trên RTX 4050) do hệ số Noam trước khi sửa làm LR giảm theo $\sqrt{1/\text{step}}$ (thấp hơn 63,25× tại bước 4.000). Sau khi sửa `WarmupLRScheduler` giữ nguyên `peak_lr = 5e-4` khi `warmup_steps <= 1`, đối chứng cùng ngân sách 12 epoch trên RTX 4050 Laptop đạt **27,07 BLEU** (`24,30` dev) với lịch 4.000 bước và **26,32 BLEU** (`23,70` dev) khi bỏ warm-up (chênh lệch **+0,75 BLEU**).
 
-Xem [bảng tổng kết](results/summary.md), [phân tích lỗi](reports/error_analysis.md), [lịch sử train](reports/transformer_seed42/history.json) và [bản ghi dừng sớm](reports/transformer_seed42/training_outcome.json).
+Xem [bảng tổng kết](results/summary.md), [phân tích lỗi](reports/error_analysis.md), [so sánh tokenizer (BPE / SPM / Word)](reports/tokenizer_comparison.md), [lịch sử train](reports/transformer_seed42/history.json), [đối chứng warm-up](reports/transformer_seed42/warmup_control.json) và [bản ghi dừng sớm](reports/transformer_seed42/training_outcome.json).
 
 ### Mô hình tham chiếu pretrained: EnViT5-base + LoRA (Seed 42, FP32)
 
@@ -132,7 +132,7 @@ Nhánh mở rộng fine-tune `VietAI/envit5-base` (`50.100` tokens SentencePiece
 - **BLEU dev (Greedy / Beam2 / Beam4 / Beam6):** `26,81 / 27,46 / 27,95 / 28,14` (`freeze` khóa `beam6`).
   - **Tốc độ dev (`RTX 4050 Laptop`, `FP32`, `batch_size=32`):** `3,15 / 3,37 / 2,31 / 1,57` câu/giây.
   - **Tốc độ dev (`Tesla T4 Kaggle`, `FP32`, `batch_size=32`):** `18,94 / 15,03 / 11,49 / 8,16` câu/giây.
-- **BLEU test theo độ dài câu nguồn (`test.en`):** `<=15` từ (`540` câu) **`32,02`**, `16–30` từ (`475` câu) **`31,97`**, `>30` từ (`253` câu) **`31,70`**.
+- **BLEU test theo độ dài câu nguồn (`test.en`):** `<15` từ (`485` câu) **`31,85`**, `15–30` từ (`530` câu) **`32,03`**, `>30` từ (`253` câu) **`31,70`** (khớp ranh giới nhóm với `scripts/error_analysis.py`).
 - **Đối chiếu phần cứng công bằng:** Trên cùng `RTX 4050 Laptop` (`FP32`, `batch_size=32`), EnViT5 (`276,87M` tham số) đạt `31,86 BLEU` (`+3,37` so với Transformer `28,49` và `+8,81` so với Seq2Seq `23,05`), nhưng tốc độ suy luận Beam6 chỉ đạt **`1,48` câu/giây** — chậm hơn nhiều so với Transformer (`30,44` câu/giây) và Seq2Seq (`72,90` câu/giây) do mô hình pretrained lớn hơn ~26–28× và áp lực bộ nhớ trên GPU 6GB VRAM.
 - **Tái lập nhánh mở rộng:** Thực hiện độc lập qua [notebook thực nghiệm](reports/envit5_seed42/envi-t5.ipynb) với môi trường tách riêng khỏi `requirements.txt` (`transformers>=4.55,<5`, `peft>=0.14,<0.18`, `accelerate`, `sentencepiece`, `datasets`).
 

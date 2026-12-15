@@ -8,30 +8,30 @@
   "config_sha256": "91805afd615d3894edcc5ff7cfbe1995ac3aac9826720246521d5e80b3eb6a7f",
   "decoding": "beam6",
   "data_manifest_sha256": "d85170344cbfe46a4e9f460a799b227665b4a90d21fdb8cb33148754c10eb6cf",
-  "tokenizer_metadata_sha256": "c29eb2a7494e365019dbcaf46fcc846948fadbcca519ad963605191d97dd62e3",
+  "tokenizer_metadata_sha256": "475620f69851383615e2c9676a43625d7e0e421032b86ef2bce2a66bf5a761c7",
   "dev_bleu": 28.13633084312141,
-  "created_utc": "2026-12-14T08:16:26.577682+00:00",
+  "created_utc": "2026-12-15T10:14:10.975317+00:00",
   "selected_dev_result": "envit5_lora-42.beam6.dev.score.json",
-  "selected_dev_result_sha256": "3ae08aa10a8cd4fa1cb6935febf345af5d53a8774e6914e9e32144ecaf188a68",
+  "selected_dev_result_sha256": "516101954a721041da08beb9a073e4df27eb78758e855ede17c2c95f82715e7a",
   "candidate_results": [
     {
       "file": "envit5_lora-42.greedy.dev.score.json",
-      "sha256": "54fa20a1a9f591743f883be928797dbfdd3854a276011760ddd6cefe722ad026",
+      "sha256": "2c789d5c31e7334d2459918df1eeba599833f671f7ac9fd647d490b563c73db8",
       "dev_bleu": 26.812774051254706
     },
     {
       "file": "envit5_lora-42.beam2.dev.score.json",
-      "sha256": "b142c858a71d3b337ee7fb4ca7b029a97545dcd30f7d57491aed972802b219ee",
+      "sha256": "7fb1311252a66cc31a109cd760c2d77798d34500f3e8720e00bc062777a4f7b4",
       "dev_bleu": 27.45795603630025
     },
     {
       "file": "envit5_lora-42.beam4.dev.score.json",
-      "sha256": "9478c8dd5c56ed40e6c154d67d6a00e36a5374c32127ad8e01d566895f656138",
+      "sha256": "b473c214f6e92b01e849819693c12cb393d86f89b496c5222b98c8feaa539d01",
       "dev_bleu": 27.94660306041144
     },
     {
       "file": "envit5_lora-42.beam6.dev.score.json",
-      "sha256": "3ae08aa10a8cd4fa1cb6935febf345af5d53a8774e6914e9e32144ecaf188a68",
+      "sha256": "516101954a721041da08beb9a073e4df27eb78758e855ede17c2c95f82715e7a",
       "dev_bleu": 28.13633084312141
     }
   ]
