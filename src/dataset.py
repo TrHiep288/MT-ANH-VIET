@@ -6,15 +6,16 @@ from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import Dataset
 
 from src.data import read_pairs, read_lines, sha256
-from src.tokenizer import PAD, SharedTokenizer
+from src.tokenizer import PAD, load_tokenizer
 
 
 class TranslationDataset(Dataset):
-    def __init__(self, data_dir="data", split="train"):
+    def __init__(self, data_dir="data", split="train", tokenizer_dir=None):
         if split not in ("train", "dev", "test"):
             raise ValueError("split must be train, dev or test")
         data_dir = Path(data_dir)
-        self.tokenizer = SharedTokenizer(data_dir / "bpe")
+        self.tokenizer_dir = Path(tokenizer_dir) if tokenizer_dir is not None else data_dir / "bpe"
+        self.tokenizer = load_tokenizer(self.tokenizer_dir)
         if sha256(data_dir / "manifest.json") != self.tokenizer.metadata["data_manifest_sha256"]:
             raise ValueError("Tokenizer was trained on different prepared data")
         from src.data import read_json

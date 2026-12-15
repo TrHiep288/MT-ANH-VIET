@@ -39,13 +39,13 @@ def summarize(paths, output_dir):
     lines = ["# Evaluation results", "", "BLEU is corpus SacreBLEU, case-sensitive, tokenize=13a.",
              "Groups keep split, decoding, device, config, data, tokenizer and metric identical.",
              "Standard deviation is the sample std; it is unavailable for one seed.", "",
-             "| Model | Split | Decode | Seeds | BLEU mean | BLEU std | Device | Config |",
-             "|---|---|---|---|---:|---:|---|---|"]
+             "| Model | Split | Decode | Seeds | BLEU mean | BLEU std | Device | Tokenizer | Config |",
+             "|---|---|---|---|---:|---:|---|---|---|"]
     for key, members in sorted(groups.items()):
         values = [r["bleu"] for r in members]
         std = f"{statistics.stdev(values):.2f}" if len(values) > 1 else "N/A"
         device = str(key[3]).replace("|", "/").replace("\n", " ")
-        lines.append(f"| {key[0]} | {key[1]} | {key[2]} | {', '.join(str(r['seed']) for r in members)} | {statistics.mean(values):.2f} | {std} | {device} | {key[-1][:12]} |")
+        lines.append(f"| {key[0]} | {key[1]} | {key[2]} | {', '.join(str(r['seed']) for r in members)} | {statistics.mean(values):.2f} | {std} | {device} | {key[7][:12]} | {key[-1][:12]} |")
     lines += ["", "Per-run BLEU, parameter counts, training time and decoding speed: [runs.csv](runs.csv).", ""]
     (output_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
 

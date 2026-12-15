@@ -347,6 +347,7 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, default=ROOT / "configs/transformer.json", help="Path to config JSON")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data", help="Data directory")
+    parser.add_argument("--tokenizer-dir", type=Path, default=None, help="Tokenizer directory (default: <data-dir>/bpe)")
     parser.add_argument("--epochs", type=int, default=None, help="Override max epochs")
     parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
@@ -391,12 +392,14 @@ def main(argv=None):
     print(f"Thiết bị: {device_name} ({device})", flush=True)
 
     # Load Datasets (chỉ tải Train và Dev trong lúc huấn luyện; khóa kiểm thử Test chạy riêng ở evaluate_model.py)
+    tokenizer_dir = args.tokenizer_dir if args.tokenizer_dir is not None else args.data_dir / "bpe"
     print("\n--- Đang nạp dữ liệu và Tokenizer ---", flush=True)
-    train_dataset = TranslationDataset(args.data_dir, "train")
-    dev_dataset = TranslationDataset(args.data_dir, "dev")
+    train_dataset = TranslationDataset(args.data_dir, "train", tokenizer_dir=tokenizer_dir)
+    dev_dataset = TranslationDataset(args.data_dir, "dev", tokenizer_dir=tokenizer_dir)
 
     tokenizer = train_dataset.tokenizer
     vocab_size = len(tokenizer)
+    print(f"Tokenizer: {tokenizer.metadata.get('algorithm', 'bpe')} ({tokenizer_dir})", flush=True)
     print(f"Kích thước từ vựng (Vocabulary): {vocab_size}", flush=True)
     print(f"Số cặp câu ban đầu - Train: {len(train_dataset):,}, Dev: {len(dev_dataset):,}", flush=True)
 
@@ -492,7 +495,7 @@ def main(argv=None):
         "beam_size": beam_size,
         "length_penalty": length_penalty,
         "manifest_sha256": sha256(args.data_dir / "manifest.json"),
-        "tokenizer_sha256": sha256(args.data_dir / "bpe/metadata.json"),
+        "tokenizer_sha256": sha256(tokenizer_dir / "metadata.json"),
         "dev_reference_sha256": sha256(args.data_dir / "references/dev.vi"),
     }
     best = None
@@ -612,6 +615,7 @@ def main(argv=None):
                     "history": list(history),
                     "config": config,
                     "seed": seed,
+                    "tokenizer_metadata_sha256": settings["tokenizer_sha256"],
                 }
             else:
                 patience_counter += 1

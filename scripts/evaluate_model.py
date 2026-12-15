@@ -38,7 +38,7 @@ def _validate_checkpoint_config(config: dict, checkpoint: dict) -> None:
     if not isinstance(checkpoint_config, dict) or not checkpoint_config:
         raise ValueError("Checkpoint thiếu cấu hình huấn luyện để đối chiếu với --config.")
 
-    defaults = {"model": "transformer", **ARCHITECTURE_DEFAULTS, "warmup_steps": 4000}
+    defaults = {"model": "transformer", "tokenizer": "bpe", **ARCHITECTURE_DEFAULTS, "warmup_steps": 4000}
     differences = []
     for key, default in defaults.items():
         configured = config.get(key, default)
@@ -91,6 +91,7 @@ def parse_args(argv=None):
     parser.add_argument("--config", type=Path, default=ROOT / "configs/transformer_beam4.json")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
+    parser.add_argument("--tokenizer-dir", type=Path, default=None, help="Thư mục tokenizer (mặc định <data-dir>/bpe)")
     parser.add_argument("--results-dir", type=Path, default=ROOT / "results")
     parser.add_argument("--decoding", choices=("greedy", "beam", "beam2", "beam4", "beam6"), default=None)
     parser.add_argument("--beam-size", type=int, default=None)
@@ -130,9 +131,17 @@ def main(argv=None):
     print(f"Thiết bị: {device_name} ({device}) | Precision: {'AMP FP16' if amp_enabled else 'FP32'} | Warm-up: {'tắt' if args.no_warmup else 'bật'}")
 
     # Nạp dữ liệu
-    dev_dataset = TranslationDataset(args.data_dir, "dev")
+    tokenizer_dir = args.tokenizer_dir if args.tokenizer_dir is not None else args.data_dir / "bpe"
+    ckpt_tok_hash = checkpoint.get("tokenizer_metadata_sha256")
+    actual_tok_hash = sha256(tokenizer_dir / "metadata.json")
+    if ckpt_tok_hash is not None and ckpt_tok_hash != actual_tok_hash:
+        raise ValueError(
+            f"Tokenizer không khớp checkpoint Transformer (checkpoint={ckpt_tok_hash[:12]}, --tokenizer-dir={actual_tok_hash[:12]})."
+        )
+    dev_dataset = TranslationDataset(args.data_dir, "dev", tokenizer_dir=tokenizer_dir)
     tokenizer = dev_dataset.tokenizer
     vocab_size = len(tokenizer)
+    print(f"Tokenizer: {tokenizer.metadata.get('algorithm', 'bpe')} ({tokenizer_dir}, vocab={vocab_size})")
     dev_loader = DataLoader(dev_dataset, batch_size=args.batch_size, shuffle=False, collate_fn=collate_batch)
 
     # Nạp mô hình
@@ -202,6 +211,7 @@ def main(argv=None):
         hyp_format="text",
         output=dev_run_output,
         data_dir=args.data_dir,
+        tokenizer_dir=tokenizer_dir,
         selection=None,
         train_seconds=train_seconds,
         decode_seconds=dev_decode_seconds,
@@ -221,7 +231,7 @@ def main(argv=None):
     print(f"-> Đã khóa selection tại {selection_output}")
 
     # 3. Sinh bản dịch và chấm điểm TEST
-    test_dataset = TranslationDataset(args.data_dir, "test")
+    test_dataset = TranslationDataset(args.data_dir, "test", tokenizer_dir=tokenizer_dir)
     test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, collate_fn=collate_batch)
     print("\n[3/3] Đang sinh bản dịch trên tập TEST...")
     test_hyps, test_decode_seconds = generate_translations(
@@ -251,6 +261,7 @@ def main(argv=None):
         hyp_format="text",
         output=test_run_output,
         data_dir=args.data_dir,
+        tokenizer_dir=tokenizer_dir,
         selection=selection_output,
         train_seconds=train_seconds,
         decode_seconds=test_decode_seconds,

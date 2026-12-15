@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "tokenizer_type": "sentencepiece",
+  "algorithm": "sentencepiece unigram",
+  "model_type": "unigram",
+  "version": "0.2.3",
+  "requested_vocab_size": 8360,
+  "character_coverage": 1.0,
+  "normalization_rule_name": "identity",
+  "training_splits": [
+    "train.en",
+    "train.vi"
+  ],
+  "data_manifest_sha256": "d85170344cbfe46a4e9f460a799b227665b4a90d21fdb8cb33148754c10eb6cf",
+  "vocab_size": 8360,
+  "special_ids": {
+    "<pad>": 0,
+    "<unk>": 1,
+    "<bos>": 2,
+    "<eos>": 3
+  },
+  "files": {
+    "dev.en": "ed6c5f3ce042190353d56e430bf50db3a644b1e1c0c9e0e506018712ebe5278a",
+    "dev.vi": "8f9e7e2285ef901803c7194e82d2e10ce4fb958b0c527635b90dc2c6a3af6a12",
+    "spm.model": "33cc4ecb3198cf1b8a1cd33b8650eff925396ad42339628a75317692e2883352",
+    "test.en": "b1eb0fe27dc3958ab375bfeec981d5c0d885f078c370a3ec51461732b5e6bbbe",
+    "test.vi": "4cb995d33a86ea8e496b0727989b0471e140a8b184cbd4f4ee32605d4cbf0570",
+    "train.en": "201462bed846665d6f1dfd4941fa7873352a67c3f2023968c946f12827c2a552",
+    "train.vi": "4823a6fe2c6726fa5254feac561b5fac37d57b452370f6fcbe05e27cd73d5fad",
+    "vocab.json": "c60f9097af511823f8490a0fb49818f723166cfd022c593873afcaea94b72ad5"
+  },
+  "token_statistics": {
+    "train": {
+      "en": {
+        "tokens": 3605254,
+        "unknown_tokens": 0
+      },
+      "vi": {
+        "tokens": 3685711,
+        "unknown_tokens": 0
+      }
+    },
+    "dev": {
+      "en": {
+        "tokens": 37147,
+        "unknown_tokens": 0
+      },
+      "vi": {
+        "tokens": 38324,
+        "unknown_tokens": 1
+      }
+    },
+    "test": {
+      "en": {
+        "tokens": 35461,
+        "unknown_tokens": 1
+      },
+      "vi": {
+        "tokens": 37722,
+        "unknown_tokens": 1
+      }
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "tokenizer_type": "word",
+  "algorithm": "whitespace word-level",
+  "version": "1",
+  "requested_vocab_size": 8360,
+  "min_frequency": 2,
+  "total_train_types": 66674,
+  "training_splits": [
+    "train.en",
+    "train.vi"
+  ],
+  "data_manifest_sha256": "d85170344cbfe46a4e9f460a799b227665b4a90d21fdb8cb33148754c10eb6cf",
+  "vocab_size": 8360,
+  "special_ids": {
+    "<pad>": 0,
+    "<unk>": 1,
+    "<bos>": 2,
+    "<eos>": 3
+  },
+  "files": {
+    "dev.en": "74251bb8a2dea6242e435ead9e999a46dd347cfffafc347fa9313e2b6596f699",
+    "dev.vi": "6efb0a91bf00be4a6672a3606fcac39bb66e1c821c452d6a558f6ff05d807562",
+    "test.en": "38fd340a9a86db3b3ffae4356c2823a4b0036ad598d1015758c1bc6c328c9d1a",
+    "test.vi": "577e55783b9f93ff80e60aac01d81947aeb7c44f37e7dfa1074215864ff71e89",
+    "train.en": "7b0cd145f49b203b7ce93ebf40fef190290e55a41b4ec7f2e49d3cc5d1477bc9",
+    "train.vi": "ae6e04aadc4c5adea4890a0315937878e2c04a991da32f23e7437c1b05c1e02d",
+    "vocab.json": "f4f9377191e1ca96dd65e0798aa9521e6c04e1dc5ba2e4daace3760adc8d0a02"
+  },
+  "token_statistics": {
+    "train": {
+      "en": {
+        "tokens": 2702351,
+        "unknown_tokens": 189776
+      },
+      "vi": {
+        "tokens": 3306687,
+        "unknown_tokens": 68019
+      }
+    },
+    "dev": {
+      "en": {
+        "tokens": 27983,
+        "unknown_tokens": 1779
+      },
+      "vi": {
+        "tokens": 34297,
+        "unknown_tokens": 681
+      }
+    },
+    "test": {
+      "en": {
+        "tokens": 26728,
+        "unknown_tokens": 1976
+      },
+      "vi": {
+        "tokens": 33682,
+        "unknown_tokens": 808
+      }
+    }
+  }
+}

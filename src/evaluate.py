@@ -50,19 +50,21 @@ def check_selection(selection, identity):
 def score(args):
     data = Path(args.data_dir)
     data_hash = verify_manifest(data)
-    metadata = read_json(data / "bpe/metadata.json")
+    tokenizer_dir = Path(getattr(args, "tokenizer_dir", None) or (data / "bpe"))
+    metadata_path = tokenizer_dir / "metadata.json"
+    metadata = read_json(metadata_path)
     if metadata["data_manifest_sha256"] != data_hash:
-        raise ValueError("BPE was fitted on different prepared data")
+        raise ValueError("Tokenizer was fitted on different prepared data")
     for name, expected in metadata["files"].items():
-        if sha256(data / "bpe" / name) != expected:
-            raise ValueError(f"BPE artifact changed: {name}")
+        if sha256(tokenizer_dir / name) != expected:
+            raise ValueError(f"Tokenizer artifact changed: {name}")
     # Require a real JSON config and hash its exact bytes; do not execute it.
     if not isinstance(read_json(args.config), dict):
         raise ValueError("Run config must be a JSON object")
     identity = {"model": args.model, "seed": args.seed, "checkpoint_sha256": sha256(args.checkpoint),
                 "config_sha256": sha256(args.config), "decoding": args.decoding,
                 "data_manifest_sha256": data_hash,
-                "tokenizer_metadata_sha256": sha256(data / "bpe/metadata.json")}
+                "tokenizer_metadata_sha256": sha256(metadata_path)}
     selection_hash = None
     if args.split == "test":
         if not args.selection:
@@ -119,6 +121,7 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     scoring = sub.add_parser("score")
     scoring.add_argument("--data-dir", type=Path, default=ROOT / "data")
+    scoring.add_argument("--tokenizer-dir", type=Path, default=None)
     scoring.add_argument("--split", choices=("dev", "test"), required=True)
     scoring.add_argument("--hyp", type=Path, required=True)
     scoring.add_argument("--hyp-format", choices=("text", "bpe"), default="text")
