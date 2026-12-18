@@ -5,13 +5,7 @@
   <b>Seq2Seq BiLSTM + Bahdanau Attention | Transformer | EnViT5-base + LoRA</b>
 </p>
 
-Dự án tập trung tự cài đặt và đánh giá hai kiến trúc Seq2Seq BiLSTM + Bahdanau Attention và Transformer thu gọn theo bài báo gốc (*Vaswani et al., 2017*) cho bài toán dịch máy Anh–Việt trên tập dữ liệu **IWSLT'15 En–Vi**.
-
-Các mô hình được đối chiếu công bằng trên cùng quy trình dữ liệu, từ vựng và thước đo. Bên cạnh đó, dự án mở rộng thực nghiệm với ba hướng:
-
-- **Tokenizer:** BPE / SentencePiece / Word-level.
-- **Decoding:** Greedy Search vs Beam Search.
-- **Pretrained Model:** Fine-tune EnViT5-base + LoRA làm mốc tham chiếu.
+Dự án tập trung tự cài đặt và đánh giá hai kiến trúc **Seq2Seq BiLSTM + Bahdanau Attention** và **Transformer thu gọn** theo bài báo gốc (*Vaswani et al., 2017*) cho bài toán dịch máy Anh–Việt trên tập dữ liệu **IWSLT'15 En–Vi**. Các mô hình được đối chiếu công bằng trên cùng quy trình dữ liệu, từ vựng và thước đo. Bên cạnh đó, dự án mở rộng thực nghiệm theo ba hướng: **Tokenizer** (BPE / SentencePiece / Word-level), **Decoding** (Greedy Search vs Beam Search) và **Pretrained Model** (Fine-tune EnViT5-base + LoRA làm mốc tham chiếu).
 
 ## Mục lục
 
