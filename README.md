@@ -1,12 +1,4 @@
-# MT-ANH-VIET — Dịch máy Anh–Việt: Seq2seq Attention vs Transformer
-
-[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-From%20Scratch-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
-[![Dataset](https://img.shields.io/badge/Dataset-IWSLT'15%20En--Vi-1f77b4)](docs/data-and-evaluation.md)
-[![Metric](https://img.shields.io/badge/SacreBLEU-2.5.1%20(13a%2C%20mixed)-2ca02c)](src/evaluate.py)
-[![Tests](https://img.shields.io/badge/Pytest-159%20passed-brightgreen)](tests/)
-
-> **Bài tập lớn môn Học sâu — Đề tài 8:** Tự cài đặt từ đầu mô hình **Seq2seq BiLSTM + Bahdanau Attention** và **Transformer thu gọn** theo bài báo gốc (*Vaswani et al., 2017*) cho bài toán dịch máy Anh–Việt trên tập **IWSLT'15 En–Vi**, đối chiếu công bằng trên cùng quy trình dữ liệu, từ vựng và thước đo, đồng thời triển khai đầy đủ ba nhánh mở rộng: **So sánh Tokenizer (BPE / SentencePiece / Word-level)**, **Greedy vs Beam Search**, và **Fine-tune EnViT5-base + LoRA** làm mốc tham chiếu.
+**Bài tập lớn môn Học sâu — Đề tài 8:** Tự cài đặt từ đầu mô hình **Seq2seq BiLSTM + Bahdanau Attention** và **Transformer thu gọn** theo bài báo gốc (*Vaswani et al., 2017*) cho bài toán dịch máy Anh–Việt trên tập **IWSLT'15 En–Vi**, đối chiếu công bằng trên cùng quy trình dữ liệu, từ vựng và thước đo, đồng thời triển khai đầy đủ ba nhánh mở rộng: **So sánh Tokenizer (BPE / SentencePiece / Word-level)**, **Greedy vs Beam Search**, và **Fine-tune EnViT5-base + LoRA** làm mốc tham chiếu.
 
 ---
 
