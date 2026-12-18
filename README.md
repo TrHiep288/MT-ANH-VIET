@@ -1,6 +1,17 @@
-**Bài tập lớn môn Học sâu — Đề tài 8:** Tự cài đặt từ đầu mô hình **Seq2seq BiLSTM + Bahdanau Attention** và **Transformer thu gọn** theo bài báo gốc (*Vaswani et al., 2017*) cho bài toán dịch máy Anh–Việt trên tập **IWSLT'15 En–Vi**, đối chiếu công bằng trên cùng quy trình dữ liệu, từ vựng và thước đo, đồng thời triển khai đầy đủ ba nhánh mở rộng: **So sánh Tokenizer (BPE / SentencePiece / Word-level)**, **Greedy vs Beam Search**, và **Fine-tune EnViT5-base + LoRA** làm mốc tham chiếu.
+#  Bài tập lớn môn Học sâu – Đề tài 8
+## English–Vietnamese Neural Machine Translation
 
----
+<p align="center">
+  <b>Seq2Seq BiLSTM + Bahdanau Attention | Transformer | EnViT5-base + LoRA</b>
+</p>
+
+Dự án tập trung tự cài đặt và đánh giá hai kiến trúc Seq2Seq BiLSTM + Bahdanau Attention và Transformer thu gọn theo bài báo gốc (*Vaswani et al., 2017*) cho bài toán dịch máy Anh–Việt trên tập dữ liệu **IWSLT'15 En–Vi**.
+
+Các mô hình được đối chiếu công bằng trên cùng quy trình dữ liệu, từ vựng và thước đo. Bên cạnh đó, dự án mở rộng thực nghiệm với ba hướng:
+
+- **Tokenizer:** BPE / SentencePiece / Word-level.
+- **Decoding:** Greedy Search vs Beam Search.
+- **Pretrained Model:** Fine-tune EnViT5-base + LoRA làm mốc tham chiếu.
 
 ## Mục lục
 
